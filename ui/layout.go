@@ -565,6 +565,12 @@ func contentHeight(e *node, cw float32) float32 {
 	if e.first == nil {
 		return 0
 	}
+	// Horizontal scrolling lays children out at their content width. Use the
+	// same width constraint as computeBox so wrapped children reserve their
+	// full height before the scroll viewport clips them.
+	if e.flags&flagScrollX != 0 {
+		cw = inf
+	}
 	_, h := boxLayout(e, cw, inf, false)
 	return h
 }

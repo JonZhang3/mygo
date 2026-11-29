@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const sample = "# Title\n\nSome **bold** and a [link](https://go.dev), `code`.\n\n" +
@@ -55,6 +56,31 @@ func TestViewTableHeaderLinks(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleLink, "Name"); !ok {
 		t.Error("the header's link is not in the tree")
+	}
+}
+
+// A horizontally scrollable table must leave its first and last rows readable
+// even when capped columns wrap text inside a much wider preview.
+func TestWrappedTableRowsFitScrollViewport(t *testing.T) {
+	const src = "| Path | Purpose |\n| --- | --- |\n| apps/desktop | MyGo desktop, Runtime, SSH Relay, Desktop UI, and packaging |\n| internal/contracts | Transport-neutral Go messages, DTOs, and validation |\n| internal/core | Pure domain rules |\n"
+	for _, width := range []int{360, 1000} {
+		var viewport ui.Rect
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme := DefaultTheme(c.Theme())
+			theme.TableRowRules = true
+			View(c, src, &Options{Theme: theme, BlockElement: func(b *parser.Block, el ui.Element) {
+				if b.Kind == parser.Table {
+					viewport = el.Bounds()
+				}
+			}}).FillWidth()
+		}, width, 500)
+		tt.Frame()
+		for _, name := range []string{"Path Purpose", "internal/core Pure domain rules"} {
+			row, ok := tt.AccessByRole(ui.RoleRow, name)
+			if !ok || row.Bounds.H <= 0 || row.Bounds.Y < viewport.Y-0.01 || row.Bounds.Y+row.Bounds.H > viewport.Y+viewport.H+0.01 {
+				t.Errorf("width %d: row %q at %v outside table viewport %v", width, name, row.Bounds, viewport)
+			}
+		}
 	}
 }
 
