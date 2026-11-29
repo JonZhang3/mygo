@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // A List builds only the rows in view, and keeps its place by a row, its
@@ -66,6 +67,11 @@ type ListState struct {
 	// goes on from where it is as more comes, and the user scrolling stops
 	// it. It shows the end at once where the desktop asks for less motion.
 	FollowAnimation *Animation
+	// FollowMaxStep limits how far a retained row can move in one frame of
+	// animated end-following, in DIPs per 60 Hz frame (less at higher refresh
+	// rates). Zero leaves the animation unrestricted.
+	// This lets a suspended window present missed growth over successive frames.
+	FollowMaxStep float64
 	// MoveAnimation, when set, with a Key, makes the rows in view glide to
 	// their places as rows come, go or move around them, as the animation
 	// says (Smooth, a spring, or a curve), rather than jump there: a row
@@ -373,6 +379,8 @@ type followMark struct {
 	row            int
 	key            any
 	below, content float64
+	top, lag       float64
+	at             time.Time
 	height         float64
 	width          float32
 	hugs           bool
@@ -793,7 +801,7 @@ func (s *ListState) sync(e *node, n int) {
 			s.req = listRequest{set: true, offset: true, y: max(0, st.scrollY)}
 		}
 		st.list = s
-	case st.scrollY != s.wroteY && !s.req.set && s.follows() && s.followLag.value > 0.5 && st.scrollY > s.wroteY:
+	case st.scrollY != s.wroteY && !s.req.set && s.follows() && s.follow.lag > 0.5 && st.scrollY > s.wroteY:
 		// Scrolled toward the end it glides to: it goes on following.
 		s.userAt = rt.frame
 		s.moveJump = true
@@ -1761,7 +1769,7 @@ func (e *node) layoutList(w, h float32) {
 			shift(H - end())
 		}
 	}
-	glide := s.glideToEnd(e, n, lo, hi, H, padTop+padBottom+hs.top(n, gap)-gap, func(d float64) { shift(d); cover() })
+	glide := s.glideToEnd(e, n, hi, yHi, H, padTop+padBottom+hs.top(n, gap)-gap, func(d float64) { shift(d); cover() })
 	for k := 0; k < listOverscan && hi < n-1 && ensure(hi+1); k++ {
 		yHi += ht(hi) + gap
 		hi++
@@ -1861,11 +1869,11 @@ func (e *node) layoutList(w, h float32) {
 // glideToEnd moves the rows of a list following its end with a
 // FollowAnimation below their place, by as much as the content that
 // changed moved the rows that stay, and on toward their place, as the
-// animation says; it returns how far below it they show. Rows lo to hi
-// are placed, C is how tall the content is, padding included, and shift
+// animation says; it returns how far below it they show. Row hi is
+// placed at lastTop, C is the content height including padding, and shift
 // moves them. Each layout of a frame starts from the frame before, so
 // that the last, which shows, has the list's height for its content.
-func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(float64)) float64 {
+func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift func(float64)) float64 {
 	rt, now := e.c.rt, e.c.now
 	if s.FollowAnimation == nil || !s.follows() || s.req.set || hi != n-1 || rt.preferences().ReduceMotion || rt.instant() {
 		s.followLag, s.follow, s.followFrame = channel{}, followMark{}, 0
@@ -1884,6 +1892,8 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 		*ch = s.followBase
 	}
 	hugs := H-C < 0.5 && C-H < 0.5
+	var held float64
+	limit := false
 	if p := s.followWas; p.seen && s.width == p.width {
 		// The row last at the end: as much as what changed below it moves
 		// the rows that stay, they show where they were, and go on to
@@ -1895,6 +1905,12 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 		if !ok {
 			*ch = channel{at: now}
 		} else {
+			if s.FollowMaxStep > 0 {
+				// Compare the same row at its previous presented position. The
+				// animation clock may have advanced while no frame was visible.
+				held = p.top - (lastTop - (hs.top(hi, gap) - hs.top(prev, gap)))
+				limit = true
+			}
 			d := below(prev) - p.below
 			if d < 0.5 && d > -0.5 {
 				d = 0
@@ -1917,14 +1933,18 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 			hugs = hugs || p.hugs && (d != 0 || follows)
 		}
 	}
-	s.follow = followMark{seen: true, row: n - 1, below: below(n - 1), content: C, height: H, width: s.width, hugs: hugs}
+	lag := ch.value
+	if limit {
+		step := s.FollowMaxStep * min(1, max(0, now.Sub(s.followWas.at).Seconds()*60))
+		lag = max(held-step, min(held+step, lag))
+	}
+	s.follow = followMark{seen: true, at: now, top: lastTop + lag, lag: lag, row: n - 1, below: below(n - 1), content: C, height: H, width: s.width, hugs: hugs}
 	if s.Key != nil {
 		s.follow.key = s.Key(n - 1)
 	}
-	if ch.moving || ch.pending {
+	if ch.moving || ch.pending || lag != ch.value {
 		rt.animating = true
 	}
-	lag := ch.value
 	if lag > 0.01 || lag < -0.01 {
 		shift(lag)
 	}

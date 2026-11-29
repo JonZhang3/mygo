@@ -1743,3 +1743,49 @@ func TestListRowPressedWithoutChoosing(t *testing.T) {
 		t.Errorf("released: row %d reports the press", pressed)
 	}
 }
+
+// A suspended list resumes following from the position it displayed, including
+// when more than a viewport arrived offscreen. Scrolling away releases it.
+func TestListBoundedFollowResumesFromPresentedRow(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := ListState{FollowEnd: true, FollowAnimation: &Smooth, FollowMaxStep: 8}
+	height := float32(330)
+	tt := coreNewTester(func(c *context) {
+		coreList(c, &s, 2, func(i int) {
+			h := float32(200)
+			if i == 1 {
+				h = height
+			}
+			coreBox(c).Height(h)
+		}).Grow(1)
+	}, 480, 400)
+	tt.rt.clock = func() time.Time { return now }
+	tt.Frame()
+	top := func() float32 { r, _ := rowBox(tt, &s, 1); return r.Y }
+	frame := func(elapsed time.Duration) {
+		before := top()
+		now = now.Add(elapsed)
+		tt.Frame()
+		if delta := before - top(); delta < 0 || delta > 8.01 {
+			t.Fatalf("row moved %v DIPs in a follow frame", delta)
+		}
+	}
+	height += 72
+	frame(time.Second / 60)
+	frame(2 * time.Second)
+	height += 1200
+	for range 230 {
+		frame(time.Second / 60)
+	}
+	if math.Abs(float64(top()+height-400)) > 1 {
+		t.Fatal("did not reach the new end")
+	}
+	tt.Scroll(100, 120, 0, -140)
+	before := top()
+	height += 45
+	now = now.Add(time.Second)
+	tt.Frame()
+	if top() != before {
+		t.Fatal("follow resumed after the reader scrolled away")
+	}
+}

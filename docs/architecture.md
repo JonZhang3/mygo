@@ -4213,7 +4213,9 @@ either.
   list notes where the top of its last row was placed; as rows grow or
   come, that row goes up, and the rows show as far below their place,
   which a motion channel takes back to nothing (`glideToEnd`), counted
-  as at the end. With a `MoveAnimation`, a list notes the rows it
+  as at the end. An optional `FollowMaxStep` limits the displacement of that
+  retained row from its last presented position, so resuming after missed
+  frames spends the remaining distance over later frames. With a `MoveAnimation`, a list notes the rows it
   placed by key, with where it placed them and how far from there they
   showed (`moveRows`); a row whose index changed since, as rows came or
   went around it, shows where it showed, which a motion channel of its
