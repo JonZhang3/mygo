@@ -215,6 +215,8 @@ export interface S3Config {
 
 /** macOS packaging. */
 export interface MacOSConfig {
+  /** Pre-signed sidecars installed before signing the outer app. */
+  codeDirectories?: Partial<Record<"Frameworks" | "MacOS", string>>;
   /**
    * The icon as an asset catalog: an `Assets.car` compiled with actool (its
    * app icon named `AppIcon`, unless `infoPlist` sets `CFBundleIconName`), or

@@ -198,6 +198,8 @@ type I18n struct {
 
 // MacOS configures macOS packaging.
 type MacOS struct {
+	// CodeDirectories supplies pre-signed Frameworks and MacOS sidecars before bundle signing.
+	CodeDirectories map[string]string `json:"codeDirectories"`
 	// Icon is the app's icon on macOS as an asset catalog: an Assets.car
 	// compiled with actool, whose app icon is named AppIcon unless
 	// infoPlist's CFBundleIconName says otherwise, or an Icon Composer .icon,

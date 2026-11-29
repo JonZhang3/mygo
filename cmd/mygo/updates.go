@@ -85,7 +85,7 @@ func (u *Updates) validate() error {
 		return fmt.Errorf("updates.github %q is not owner/name", u.GitHub)
 	case u.URL != "":
 		p, err := url.Parse(u.URL)
-		if err != nil || p.Scheme != "https" || p.Host == "" {
+		if err != nil || p.Host == "" || (p.Scheme != "https" && !(p.Scheme == "http" && net.ParseIP(p.Hostname()).IsLoopback())) {
 			return fmt.Errorf("updates.url %q is not an https URL", u.URL)
 		}
 		if strings.ContainsAny(u.URL, "?#") {

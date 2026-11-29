@@ -60,6 +60,29 @@ func writeBundle(c *Config, dir, bin string, icns []byte, car *assetCatalog, res
 	if err := installNative(c, app); err != nil {
 		return "", err
 	}
+	for name, source := range c.MacOS.CodeDirectories {
+		if name != "Frameworks" && name != "MacOS" {
+			return "", fmt.Errorf("macos.codeDirectories: unsupported bundle directory %q", name)
+		}
+		dir := c.path(source)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", err
+		}
+		target := filepath.Join(contents, name)
+		if err := os.MkdirAll(target, 0755); err != nil {
+			return "", err
+		}
+		for _, entry := range entries {
+			dst := filepath.Join(target, entry.Name())
+			if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+				return "", fmt.Errorf("macos.codeDirectories: cannot install %s over an existing bundle entry", dst)
+			}
+			if err := copyResource(filepath.Join(dir, entry.Name()), dst); err != nil {
+				return "", err
+			}
+		}
+	}
 	langs, err := c.languages()
 	if err != nil {
 		return "", err

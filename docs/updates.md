@@ -49,7 +49,7 @@ request a check, within the API's 60 requests an hour for each address.
 
 For your own server or an
 [S3 bucket](#publishing-to-s3), set `url` instead, an HTTPS URL of a
-directory without a query string or fragment:
+directory without a query string or fragment (a local rehearsal may use HTTP on a loopback IP address):
 
 ```ts
 export default defineConfig({
