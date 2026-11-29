@@ -102,6 +102,24 @@ func (r *Handle) focus(name string, selectAll bool, window []*Context) {
 	}
 }
 
+// TabOut continues the window's normal Tab traversal when a custom control
+// reaches the end of its own focus order. An asynchronous handoff is ignored
+// if the control has since lost focus or been unmounted.
+func (r Handle) TabOut(back bool) bool {
+	if r.state == nil {
+		return false
+	}
+	for _, b := range r.state.bindings {
+		rt := b.window.runtime()
+		if !b.closed && rt != nil && b.id != 0 && rt.focused == b.id && rt.windowFocus() {
+			rt.moveFocus(back)
+			rt.requestFrame()
+			return true
+		}
+	}
+	return false
+}
+
 // RequestFocus is an alias for Focus.
 func (r *Handle) RequestFocus(window ...*Context) { r.Focus(window...) }
 
