@@ -399,8 +399,12 @@ func writePlistValue(b *bytes.Buffer, v any, indent string) {
 // codesignArgs returns the codesign arguments that sign path. Real
 // identities get the hardened runtime and a secure timestamp in production,
 // which notarization requires.
-func codesignArgs(path, identity, entitlements string, production bool) []string {
-	args := []string{"--force", "--deep", "--sign", identity}
+func codesignArgs(path, identity, entitlements string, production, deep bool) []string {
+	args := []string{"--force"}
+	if deep {
+		args = append(args, "--deep")
+	}
+	args = append(args, "--sign", identity)
 	if production && identity != "-" {
 		args = append(args, "--options", "runtime", "--timestamp")
 	}
@@ -438,7 +442,26 @@ func codesign(c *Config, path, identity string, production bool) error {
 	if entitlements != "" && c.native != nil && len(c.native.entitlements) > 0 {
 		defer os.Remove(entitlements)
 	}
-	out, err := signCode(filepath.Base(path), identity, codesignArgs(path, identity, entitlements, production)...)
+	// CodeDirectories contains independently signed code. Seal those signatures
+	// into the outer bundle, including the per-helper entitlements they carry.
+	deep := len(c.MacOS.CodeDirectories) == 0
+	if !deep && c.native != nil {
+		// MyGo still owns the libraries installed by installNative.
+		signed := map[string]bool{}
+		for _, build := range c.native.builds {
+			for _, source := range append([]string{build.dylib}, build.frameworks...) {
+				lib := filepath.Join(path, "Contents", "Frameworks", filepath.Base(source))
+				if signed[lib] {
+					continue
+				}
+				if out, err := signCode(lib, identity, codesignArgs(lib, identity, "", production, true)...); err != nil {
+					return fmt.Errorf("codesign %s: %v\n%s", lib, err, out)
+				}
+				signed[lib] = true
+			}
+		}
+	}
+	out, err := signCode(filepath.Base(path), identity, codesignArgs(path, identity, entitlements, production, deep)...)
 	if err != nil {
 		return fmt.Errorf("codesign %s: %v\n%s", filepath.Base(path), err, out)
 	}

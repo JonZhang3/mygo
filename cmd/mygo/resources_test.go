@@ -571,6 +571,26 @@ func TestSignNestedCode(t *testing.T) {
 		t.Error("a bundle without code was signed")
 	}
 
+	// Code installed in Frameworks is pre-signed by the packager. The
+	// outer signature must seal its helper-specific entitlements intact.
+	frameworks := filepath.Join(app, "Contents", "Frameworks")
+	if err := os.MkdirAll(frameworks, 0755); err != nil {
+		t.Fatal(err)
+	}
+	renderer := filepath.Join(frameworks, "Renderer.app")
+	if err := copyResource(helper, renderer); err != nil {
+		t.Fatal(err)
+	}
+	sign("--force", "--sign", "-", "--options", "runtime", "--entitlements", filepath.Join(dir, "jit.plist"), renderer)
+	c.MacOS.CodeDirectories = map[string]string{"Frameworks": frameworks}
+	if err := codesign(c, app, "-", true); err != nil {
+		t.Fatal(err)
+	}
+	sign("--verify", "--deep", "--strict", app)
+	if out := details(renderer, "--entitlements", "-", "--xml"); !strings.Contains(out, "allow-jit") {
+		t.Fatalf("outer signing removed the renderer entitlement: %s", out)
+	}
+
 	c.MacOS.HelperEntitlements = map[string]string{"bin/missing": "jit.plist", "data.txt": "jit.plist"}
 	if err := codesign(c, app, "-", false); err == nil || !strings.Contains(err.Error(), "no executable, library or bundle at bin/missing, data.txt") {
 		t.Errorf("unknown helpers: %v", err)
