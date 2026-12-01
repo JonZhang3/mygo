@@ -1789,3 +1789,58 @@ func TestListBoundedFollowResumesFromPresentedRow(t *testing.T) {
 		t.Fatal("follow resumed after the reader scrolled away")
 	}
 }
+
+// Replacing a transient tail must keep the transcript in view and let the
+// reader leave end-follow while the new tail is still arriving.
+func TestListBoundedFollowAfterReplacingTail(t *testing.T) {
+	now := time.Unix(1000, 0)
+	tail := "waiting"
+	height := float32(32)
+	s := ListState{FollowEnd: true, FollowAnimation: &Smooth, FollowMaxStep: 8}
+	s.Key = func(i int) any {
+		if i == 29 {
+			return tail
+		}
+		return i
+	}
+	tt := coreNewTester(func(c *context) {
+		coreList(c, &s, 30, func(i int) {
+			h := float32(40)
+			if i == 29 {
+				h = height
+			}
+			coreBox(c).Height(h)
+		}).Grow(1)
+	}, 480, 400)
+	tt.rt.clock = func() time.Time { return now }
+	tt.Frame()
+	top := func() float32 {
+		r, ok := rowBox(tt, &s, 27)
+		if !ok {
+			t.Fatal("retained transcript row left the viewport")
+		}
+		return r.Y
+	}
+
+	tail, height = "reply", 104
+	for range 120 {
+		before := top()
+		now = now.Add(time.Second / 60)
+		tt.Frame()
+		if delta := before - top(); delta < 0 || delta > 8.01 {
+			t.Fatalf("retained row moved %v DIPs in a follow frame", delta)
+		}
+	}
+	if r, ok := rowBox(tt, &s, 29); !ok || math.Abs(float64(r.Y+r.H-400)) > 1 {
+		t.Fatalf("the reply did not reach the bottom: %v", r)
+	}
+
+	tt.Scroll(100, 120, 0, -140)
+	before := top()
+	tail, height = "next reply", 160
+	now = now.Add(time.Second)
+	tt.Frame()
+	if top() != before || s.AtEnd() {
+		t.Fatal("the retained transcript moved after the reader scrolled away")
+	}
+}

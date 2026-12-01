@@ -367,23 +367,29 @@ type listRowID struct {
 	key any
 }
 
-// followMark is a list following its end as a layout left it: its last
-// row (row, with key), how much content was from that row's top to the
-// end (below), how tall the content was, padding included, and the list,
-// and how wide its rows were. More content below that row, as it grows or
-// rows come after it, is the end moving down. hugs tells that the list is
-// as tall as its content, or was before the content changed and its
-// height has yet to follow.
+// A followAnchor records where a row showed and the content below its top.
+type followAnchor struct {
+	row        int
+	key        any
+	top, below float64
+}
+
+func (a followAnchor) resolve(s *ListState, n int) (int, bool) {
+	if s.Key != nil && a.key != nil {
+		return s.find(a.key, a.row, n)
+	}
+	return a.row, a.row < n
+}
+
+// followMark keeps the tail and a visible fallback across layouts. hugs
+// tells that the list is as tall as its content, or that its height has yet
+// to follow a content change.
 type followMark struct {
-	seen           bool
-	row            int
-	key            any
-	below, content float64
-	top, lag       float64
-	at             time.Time
-	height         float64
-	width          float32
-	hugs           bool
+	tail, visible followAnchor
+	at            time.Time
+	lag, height   float64
+	width         float32
+	hugs, seen    bool
 }
 
 // ScrollTo scrolls the list to show row at align: Start shows it at the
@@ -1808,6 +1814,10 @@ func (e *node) layoutList(w, h float32) {
 	if first < 0 {
 		first, last = a, a-1
 	}
+	if s.follow.seen && first < s.follow.tail.row && last >= first {
+		r := f.rows[f.at[first]]
+		s.follow.visible = followAnchor{row: first, key: r.key, top: r.y, below: hs.top(n, gap) - hs.top(first, gap)}
+	}
 	inset := padTop - f.rows[f.at[first]].y
 	var pinned *node
 	if s.Header != nil && last >= first {
@@ -1895,12 +1905,12 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 	var held float64
 	limit := false
 	if p := s.followWas; p.seen && s.width == p.width {
-		// The row last at the end: as much as what changed below it moves
-		// the rows that stay, they show where they were, and go on to
-		// their place.
-		prev, ok := p.row, p.row < n
-		if s.Key != nil && p.key != nil {
-			prev, ok = s.find(p.key, p.row, n)
+		anchor := p.tail
+		prev, ok := anchor.resolve(s, n)
+		if !ok && p.visible.row != p.tail.row {
+			// A transient tail can vanish while the transcript stays.
+			anchor = p.visible
+			prev, ok = anchor.resolve(s, n)
 		}
 		if !ok {
 			*ch = channel{at: now}
@@ -1908,10 +1918,10 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 			if s.FollowMaxStep > 0 {
 				// Compare the same row at its previous presented position. The
 				// animation clock may have advanced while no frame was visible.
-				held = p.top - (lastTop - (hs.top(hi, gap) - hs.top(prev, gap)))
+				held = anchor.top - (lastTop - (hs.top(hi, gap) - hs.top(prev, gap)))
 				limit = true
 			}
-			d := below(prev) - p.below
+			d := below(prev) - anchor.below
 			if d < 0.5 && d > -0.5 {
 				d = 0
 			}
@@ -1938,10 +1948,11 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 		step := s.FollowMaxStep * min(1, max(0, now.Sub(s.followWas.at).Seconds()*60))
 		lag = max(held-step, min(held+step, lag))
 	}
-	s.follow = followMark{seen: true, at: now, top: lastTop + lag, lag: lag, row: n - 1, below: below(n - 1), content: C, height: H, width: s.width, hugs: hugs}
+	tail := followAnchor{row: n - 1, top: lastTop + lag, below: below(n - 1)}
 	if s.Key != nil {
-		s.follow.key = s.Key(n - 1)
+		tail.key = s.Key(n - 1)
 	}
+	s.follow = followMark{seen: true, at: now, tail: tail, visible: tail, lag: lag, height: H, width: s.width, hugs: hugs}
 	if ch.moving || ch.pending || lag != ch.value {
 		rt.animating = true
 	}
