@@ -71,6 +71,8 @@ type ListState struct {
 	// animated end-following, in DIPs per 60 Hz frame (less at higher refresh
 	// rates). Zero leaves the animation unrestricted.
 	// This lets a suspended window present missed growth over successive frames.
+	// If the last row disappears, a retained visible row can keep the scroll
+	// continuous.
 	FollowMaxStep float64
 	// MoveAnimation, when set, with a Key, makes the rows in view glide to
 	// their places as rows come, go or move around them, as the animation
@@ -1814,7 +1816,7 @@ func (e *node) layoutList(w, h float32) {
 	if first < 0 {
 		first, last = a, a-1
 	}
-	if s.follow.seen && first < s.follow.tail.row && last >= first {
+	if s.FollowMaxStep > 0 && s.follow.seen && first < s.follow.tail.row && last >= first {
 		r := f.rows[f.at[first]]
 		s.follow.visible = followAnchor{row: first, key: r.key, top: r.y, below: hs.top(n, gap) - hs.top(first, gap)}
 	}
@@ -1907,7 +1909,7 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 	if p := s.followWas; p.seen && s.width == p.width {
 		anchor := p.tail
 		prev, ok := anchor.resolve(s, n)
-		if !ok && p.visible.row != p.tail.row {
+		if !ok && s.FollowMaxStep > 0 && p.visible.row != p.tail.row {
 			// A transient tail can vanish while the transcript stays.
 			anchor = p.visible
 			prev, ok = anchor.resolve(s, n)
