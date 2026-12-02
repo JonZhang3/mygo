@@ -37,6 +37,8 @@ const listSearch = 1000
 // knows of the heights of its rows, kept in the app's state. Give each
 // List a ListState of its own; set its fields before building the List.
 type ListState struct {
+	// Reading opts into preserving visible content when rows reflow.
+	Reading *ListReading
 	// Handle names this list independently of its per-pass node.
 	Handle
 
@@ -597,8 +599,9 @@ func (s *ListState) current(c *context) *node {
 
 // listFrame is what a List built in the frame, for laying it out.
 type listFrame struct {
-	c *context
-	e *node
+	readingElements []readingElement
+	c               *context
+	e               *node
 	// owner takes the focus and reports choices: the list, or its Table.
 	owner *node
 	s     *ListState
@@ -1641,6 +1644,9 @@ func (e *node) layoutList(w, h float32) {
 		}
 	}
 	if n == 0 {
+		if s.Reading != nil {
+			s.Reading.Release()
+		}
 		_, uh := boxLayout(e, cw, inf, true)
 		e.contentW, e.contentH = float64(cw+e.padX()), float64(max(uh, max(h-e.padY(), 0))+e.padY())
 		layoutAbsolute(e)
@@ -1731,6 +1737,14 @@ func (e *node) layoutList(w, h float32) {
 		ya = padTop - s.inset
 	}
 
+	reading := s.Reading
+	var holding bool
+	if reading != nil {
+		a, ya, padBottom, holding = f.placeReading(a, ya, padBottom, cw, h, ensure)
+	}
+
+	readingFollow := holding && s.follows()
+
 	// Rows lo to hi are placed, row lo at yLo and row hi at yHi.
 	lo, hi, yLo, yHi := a, a, ya, ya
 	cover := func() {
@@ -1746,6 +1760,12 @@ func (e *node) layoutList(w, h float32) {
 	shift := func(d float64) { yLo, yHi = yLo+d, yHi+d }
 	end := func() float64 { return yHi + ht(hi) + padBottom }
 	cover()
+	if holding && hi == n-1 && padTop+hs.top(lo, gap)-yLo > .01 && end() < H {
+		extra := H - end()
+		padBottom += extra
+		reading.reserve += extra
+	}
+
 	// Keep the content's ends at the list's: the end may show above the
 	// bottom after rows went away, the start below the top after rows
 	// above turned out shorter than estimated.
@@ -1777,7 +1797,12 @@ func (e *node) layoutList(w, h float32) {
 			shift(H - end())
 		}
 	}
-	glide := s.glideToEnd(e, n, hi, yHi, H, padTop+padBottom+hs.top(n, gap)-gap, func(d float64) { shift(d); cover() })
+	var glide float64
+	if !readingFollow {
+		glide = s.glideToEnd(e, n, hi, yHi, H, padTop+padBottom+hs.top(n, gap)-gap, func(d float64) { shift(d); cover() })
+	} else {
+		s.followFrame, s.follow, s.followLag = 0, followMark{}, channel{}
+	}
 	for k := 0; k < listOverscan && hi < n-1 && ensure(hi+1); k++ {
 		yHi += ht(hi) + gap
 		hi++
@@ -1835,6 +1860,11 @@ func (e *node) layoutList(w, h float32) {
 			extras = append(extras, ch)
 		}
 	}
+	var readingRow, readingNeighbor listRow
+	if reading != nil && last >= first {
+		readingRow = f.rows[f.at[first]]
+		readingNeighbor = f.rows[f.at[min(first+1, last)]]
+	}
 	slices.SortFunc(f.rows, func(a, b listRow) int { return a.i - b.i })
 	var prev *node
 	link := func(ch *node) {
@@ -1876,6 +1906,12 @@ func (e *node) layoutList(w, h float32) {
 	st.scrollTo(st.scrollX, scroll)
 	s.inset = inset
 	s.remember(e, first, last, hi == n-1 && end()-glide <= H+0.5, scroll)
+	if reading != nil && last >= first {
+		f.rememberReading(readingRow, readingNeighbor, H)
+		if readingFollow {
+			s.following = true
+		}
+	}
 }
 
 // glideToEnd moves the rows of a list following its end with a
@@ -1943,6 +1979,14 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 				ch.retarget(0, *s.FollowAnimation)
 			}
 			hugs = hugs || p.hugs && (d != 0 || follows)
+		}
+	} else if r := s.Reading; r != nil && r.ready && r.visible.key != nil {
+		if prev, ok := r.visible.resolve(s, n); ok {
+			held = max(0, r.visible.top-(lastTop-(hs.top(hi, gap)-hs.top(prev, gap))))
+			if held > .5 {
+				ch.value = held
+				ch.retarget(0, *s.FollowAnimation)
+			}
 		}
 	}
 	lag := ch.value

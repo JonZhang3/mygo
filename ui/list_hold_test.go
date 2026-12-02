@@ -149,3 +149,49 @@ func TestListHoldPlace(t *testing.T) {
 		t.Errorf("held in a frame where nothing changed, then a row came: it ends at %v", r.Y+r.H)
 	}
 }
+
+// Collapsing content at the end must not move the control out from under the
+// pointer, even when keeping it there requires more than the real end offset.
+func TestListReadingHoldsNestedControlUntilNavigation(t *testing.T) {
+	var reading ListReading
+	s := ListState{Reading: &reading, FollowEnd: true}
+	open := true
+	tt := NewTester(func(c *Context) {
+		List(c, &s, 2).Fill().Rows(func(r ListRow) {
+			if r.Index == 0 {
+				Box(r.Context).Height(600)
+				return
+			}
+			Column(r.Context).Children(func() {
+				Box(r.Context).Height(180)
+				button := Button(r.Context, "Details")
+				if button.Clicked() {
+					reading.Mark(button, true)
+					open = !open
+				}
+				if open {
+					Box(r.Context).Height(150)
+				}
+			})
+		})
+	}, 360, 320)
+	s.ScrollToEnd()
+	tt.Frame()
+	before, ok := tt.Find("Details")
+	if !ok {
+		t.Fatal("missing trigger")
+	}
+	if err := tt.Click("Details"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := tt.Find("Details")
+	if open || after.Y != before.Y || reading.EndSpace() < 149 {
+		t.Fatalf("held %v -> %v, end space %v", before, after, reading.EndSpace())
+	}
+	s.ScrollToEnd()
+	tt.Frame()
+	after, _ = tt.Find("Details")
+	if after.Y <= before.Y || reading.EndSpace() != 0 {
+		t.Fatalf("end navigation retained anchor %+v", after)
+	}
+}
