@@ -1994,6 +1994,14 @@ func (s *ListState) glideToEnd(e *node, n, hi int, lastTop, H, C float64, shift 
 		step := s.FollowMaxStep * min(1, max(0, now.Sub(s.followWas.at).Seconds()*60))
 		lag = max(held-step, min(held+step, lag))
 	}
+	if r := s.Reading; r != nil && r.FollowTail && r.visible.key != nil {
+		// End-following reveals newly arriving content. The spring may lag
+		// the end, but cannot take back a position the reader already saw.
+		if i, ok := r.visible.resolve(s, n); ok {
+			maxLag := r.visible.top - (lastTop - (hs.top(hi, gap) - hs.top(i, gap)))
+			lag = min(lag, max(0, maxLag))
+		}
+	}
 	tail := followAnchor{row: n - 1, top: lastTop + lag, below: below(n - 1)}
 	if s.Key != nil {
 		tail.key = s.Key(n - 1)
