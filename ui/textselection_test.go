@@ -9,7 +9,52 @@ import (
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
+	"github.com/egoist/mygo/transfer"
 )
+
+func TestVirtualListCopiesTextAcrossUnmountedRows(t *testing.T) {
+	const count = 30
+	text := func(row int) string { return fmt.Sprintf("Row %02d text", row) }
+	list := ListState{CopyText: text}
+	tt := NewTester(func(c *Context) {
+		List(c, &list, count).Fill().Rows(func(row ListRow) {
+			Column(row.Context).Height(35).CopyData(func(parts []SelectedText) transfer.Data {
+				p := parts[0]
+				return transfer.TextData(string([]rune(p.Text)[p.Start:p.End]))
+			}).Children(func() { Text(row.Context, text(row.Index)) })
+		})
+	}, 340, 200)
+
+	x, y := selectableAt(t, tt, text(0), 7)
+	tt.Press(x, y)
+	list.ScrollTo(20, Start)
+	tt.Frame()
+	x, y = selectableAt(t, tt, text(22), 6)
+	tt.Move(x, y)
+	tt.Release(x, y)
+	list.ScrollTo(26, Start)
+	tt.Frame()
+	tt.Key(Cmd, KeyC)
+
+	want := []string{text(0)[7:]}
+	for row := 1; row < 22; row++ {
+		want = append(want, text(row))
+	}
+	want = append(want, text(22)[:6])
+	if got := tt.Clipboard(); got != strings.Join(want, "\n\n") {
+		t.Fatalf("copy after scrolling past both endpoints: %q", got)
+	}
+
+	tt.Key(Cmd, KeyA)
+	tt.Command("copy")
+	want = want[:0]
+	for row := 0; row < count; row++ {
+		want = append(want, text(row))
+	}
+	if got := tt.Clipboard(); got != strings.Join(want, "\n\n") {
+		t.Fatalf("select all copied %q", got)
+	}
+}
 
 func selectableAt(t *testing.T, tt *Tester, text string, at int) (float32, float32) {
 	t.Helper()

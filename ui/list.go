@@ -39,6 +39,12 @@ const listSearch = 1000
 type ListState struct {
 	// Reading opts into preserving visible content when rows reflow.
 	Reading *ListReading
+	// CopyText opts into selecting text across rows. A descendant container
+	// with CopyData contributes selectable paragraphs and formats their
+	// partial selections. CopyText supplies the text of fully selected
+	// rows independently of whether they are mounted. Return an empty
+	// string for rows outside the transcript.
+	CopyText func(row int) string
 	// Handle names this list independently of its per-pass node.
 	Handle
 
@@ -710,6 +716,9 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 		s.editables, s.editablesNow = s.editablesNow, false
 	}
 	e.list, owner.rowsOf = f, f
+	if s.CopyText != nil && owner == e {
+		e.Selectable()
+	}
 	e.special = true // it lays the list out itself
 	wrapElement(owner).Bind(&s.Handle)
 	s.sync(e, n)
@@ -725,17 +734,27 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 		// The row holding the focus stays out of view as well, with the
 		// text being edited in it; and the header of the section at the
 		// top is built where the others are.
-		focus, ok := s.focusedRow(e, n)
-		if ok && (focus < first || focus >= last) {
-			f.build(focus)
+		var retained [4]int
+		kept := retained[:0]
+		keep := func(id uint64) {
+			if i, ok := s.rowForElement(e, n, id); ok && (i < first || i >= last) && !slices.Contains(kept, i) {
+				f.build(i)
+				kept = append(kept, i)
+			}
+		}
+		keep(rt.focused)
+		if t := rt.selection; s.CopyText != nil && t.scope == e.id && !t.all {
+			keep(t.anchor.id)
+			keep(t.caret.id)
 		}
 		// So does the row a drag choosing rows began on, which holds the
 		// press as the list scrolls it away.
-		if d := &s.dragSel; d.on && d.from < n && (d.from < first || d.from >= last) && (!ok || d.from != focus) {
+		if d := &s.dragSel; d.on && d.from < n && (d.from < first || d.from >= last) && !slices.Contains(kept, d.from) {
 			f.build(d.from)
+			kept = append(kept, d.from)
 		}
 		if s.Header != nil && n > 0 {
-			if h := s.headerAbove(a, n); h >= 0 && (h < first || h >= last) && (!ok || h != focus) {
+			if h := s.headerAbove(a, n); h >= 0 && (h < first || h >= last) && !slices.Contains(kept, h) {
 				f.build(h)
 			}
 		}
@@ -1576,14 +1595,13 @@ func (f *listFrame) typed(text string) int {
 	return -1
 }
 
-// focusedRow returns the row holding the keyboard focus in the last
-// frame, where it is now.
-func (s *ListState) focusedRow(e *node, n int) (int, bool) {
+// rowForElement resolves an element from the last frame against current rows.
+func (s *ListState) rowForElement(e *node, n int, id uint64) (int, bool) {
 	rt := e.c.rt
-	if rt.focused == 0 || len(s.rows) == 0 {
+	if id == 0 || len(s.rows) == 0 {
 		return 0, false
 	}
-	for st := rt.states[rt.focused]; st != nil && st.id != e.id && st.parent != 0; st = rt.states[st.parent] {
+	for st := rt.states[id]; st != nil && st.id != e.id && st.parent != 0; st = rt.states[st.parent] {
 		if st.parent != e.id {
 			continue
 		}

@@ -20,6 +20,7 @@ type textSelection struct {
 	start         [2]textPoint
 	unit          int
 	dragging      bool
+	all           bool // a virtual list's full range, including unmounted rows
 	desiredX      float32
 	hasDesired    bool
 }
@@ -43,9 +44,13 @@ func (e *node) prepareSelectable() {
 	}
 	scope := uint64(0)
 	if e.flags&(flagClickable|flagFocusable|flagUnselectable) == 0 && e.inputFn == nil {
+		hasCopyData := false
 		for p := e.parent; p != nil; p = p.parent {
+			hasCopyData = hasCopyData || p.copyData != nil
 			if p.kind == kindBox && p.flags&flagSelectable != 0 {
-				scope = p.id
+				if p.list == nil || p.list.s.CopyText == nil || hasCopyData {
+					scope = p.id
+				}
 				break
 			}
 			if p.flags&(flagClickable|flagFocusable|flagEditable|flagUnselectable) != 0 || p.inputFn != nil {
@@ -78,7 +83,7 @@ func (e *node) prepareSelectable() {
 		// Text only added at the end, as a reply being written, keeps
 		// the selection and its offsets.
 		grew := len(ed.buf.paras) > 0 && strings.HasPrefix(e.text, ed.source)
-		if !grew && scope != 0 && e.c.rt.selection.scope == scope && e.c.rt.textSelectionIncludes(e.id) {
+		if !grew && scope != 0 && e.c.rt.selection.scope == scope && !e.c.rt.selection.all && e.c.rt.textSelectionIncludes(e.id) {
 			e.c.rt.selection = textSelection{}
 		}
 		caret, anchor := ed.caret, ed.anchor
@@ -125,6 +130,17 @@ func (rt *engine) compareTextPoints(a, b textPoint) int {
 }
 
 func (rt *engine) textSelectionBounds() (a, b textPoint, selected bool) {
+	if rt.selection.all {
+		for _, s := range rt.texts {
+			if s.textScope == rt.selection.scope {
+				if a.id == 0 {
+					a = textPoint{s.id, 0}
+				}
+				b = textPoint{s.id, s.editor.buf.n}
+			}
+		}
+		return a, b, a.id != 0 && a != b
+	}
 	a, b = rt.selection.anchor, rt.selection.caret
 	if rt.selection.scope == 0 || rt.textPointIndex(a) < 0 || rt.textPointIndex(b) < 0 {
 		return textPoint{}, textPoint{}, false
@@ -175,6 +191,9 @@ func (rt *engine) syncTextSelection() {
 		rt.moveTextSelection(rt.pointerX, rt.pointerY)
 	}
 	a, b, _ := rt.textSelectionBounds()
+	if a.id == 0 {
+		return
+	}
 	first, last := rt.textPointIndex(a), rt.textPointIndex(b)
 	for i := first; i <= last; i++ {
 		s := rt.texts[i]
@@ -298,7 +317,7 @@ func (rt *engine) pressTextSelection(s *state, x, y float32, mods Modifiers, cli
 		return false
 	}
 	t := &rt.selection
-	if t.scope != scope || mods&Shift == 0 || rt.textPointIndex(t.anchor) < 0 {
+	if t.scope != scope || t.all || mods&Shift == 0 || rt.textPointIndex(t.anchor) < 0 {
 		*t = textSelection{scope: scope, anchor: p, caret: p}
 	}
 	t.caret, t.unit, t.dragging, t.hasDesired = p, min(clicks, 3), true, false
@@ -348,6 +367,11 @@ func (rt *engine) textSelectionCommand(s *state, name string) bool {
 	}
 	switch name {
 	case "selectAll":
+		if rt.textSelectionList(s.textScope) != nil {
+			p := textPoint{s.id, 0}
+			rt.selection = textSelection{scope: s.textScope, anchor: p, caret: p, all: true}
+			break
+		}
 		var first, last *state
 		for _, p := range rt.texts {
 			if p.textScope == s.textScope {
@@ -361,6 +385,10 @@ func (rt *engine) textSelectionCommand(s *state, name string) bool {
 			rt.selection = textSelection{scope: s.textScope, anchor: textPoint{first.id, 0}, caret: textPoint{last.id, last.editor.buf.n}}
 		}
 	case "copy":
+		if list := rt.textSelectionList(s.textScope); list != nil && rt.selection.scope == s.textScope {
+			rt.copyListTextSelection(list)
+			break
+		}
 		a, b, selected := rt.textSelectionBounds()
 		if !selected || rt.selection.scope != s.textScope {
 			break
@@ -445,7 +473,7 @@ func (rt *engine) textSelectionKey(s *state, k keyEvent) bool {
 		return rt.textSelectionCommand(s, name)
 	}
 	t := &rt.selection
-	if t.scope != s.textScope || rt.textPointIndex(t.caret) < 0 {
+	if t.scope != s.textScope || t.all || rt.textPointIndex(t.caret) < 0 {
 		p := textPoint{s.id, s.editor.caret}
 		*t = textSelection{scope: s.textScope, anchor: p, caret: p}
 	}
