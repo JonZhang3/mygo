@@ -771,7 +771,7 @@ func (v *view) taskBox(x float32, y float64) (int, bool) {
 
 // overScrollbar reports whether x of the element is on the scroll bar.
 func (v *view) overScrollbar(x float32) bool {
-	if v.opts.NoScrollbar {
+	if v.opts.NoScrollbar || !v.barVisibility.AcceptsInput() {
 		return false
 	}
 	width := v.barStyle.TrackWidth

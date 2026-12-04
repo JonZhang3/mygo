@@ -1968,7 +1968,7 @@ func (rt *engine) updateCursor() {
 // bar element id shows.
 func (rt *engine) overScrollbar(id uint64) bool {
 	s := rt.states[id]
-	if s == nil || s.barFlags == 0 {
+	if s == nil || s.barFlags == 0 || !s.barVisibility.AcceptsInput() {
 		return false
 	}
 	x, y := s.local(rt.pointerX, rt.pointerY)

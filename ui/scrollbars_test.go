@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -532,4 +533,54 @@ func TestScrollbarInCachedLayer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A system visibility change applies to an open viewport. In scrolling mode
+// the hidden track also leaves the content underneath available to click.
+func TestScrollbarsFollowDesktopPreference(t *testing.T) {
+	var st *state
+	clicks := 0
+	tt := coreNewTester(func(c *context) {
+		sc := coreScroll(c).Size(100, 100).KeepScrollbars(true).Cache().
+			ScrollbarStyle(ScrollbarStyle{TrackWidth: 12, Track: RGB(240, 20, 30)})
+		st = sc.st
+		sc.Children(func() {
+			row := coreBox(c).Size(100, 400).Background(RGB(255, 255, 255))
+			row.flags |= flagClickable
+			if row.Clicked() {
+				clicks++
+			}
+		})
+	}, 140, 140)
+	defer tt.rt.close()
+	check := func(visible bool) {
+		t.Helper()
+		red := color.RGBA{240, 20, 30, 255}
+		if got := tt.Image().RGBAAt(94, 60); (got == red) != visible {
+			t.Fatalf("track pixel = %v, want visible = %v", got, visible)
+		}
+	}
+	setMode := func(mode ScrollbarMode) {
+		tt.SetPreferences(Preferences{ScrollbarMode: mode})
+	}
+	setMode(ScrollbarWhenScrolling)
+	tt.Move(94, 60)
+	check(false)
+	tt.ClickAt(94, 60)
+	if clicks != 1 || st.scrollY != 0 {
+		t.Fatal("the hidden scrollbar intercepted the click")
+	}
+	tt.Scroll(50, 50, 0, 40)
+	check(true)
+	tt.Advance(500 * time.Millisecond)
+	tt.Scroll(50, 50, 0, 40)
+	tt.Advance(500 * time.Millisecond)
+	check(true)
+	tt.Advance(time.Second)
+	check(false)
+	tt.Move(120, 120)
+	setMode(ScrollbarAlways)
+	check(true)
+	setMode(ScrollbarWhenScrolling)
+	check(false)
 }

@@ -87,9 +87,9 @@ func (v *view) paint(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: ox + cx, Y: oy + float32(cy-v.scroll), W: max(1/scale, 1), H: ch}, look.Caret, 0)
 		}
 	}
-	// The scroll bar while the pointer is over the editor or drags its
-	// thumb, as a scroll container's.
-	if !v.opts.NoScrollbar && (v.inView || v.thumb) {
+	if v.opts.NoScrollbar || v.hs.top(len(v.paras)) <= float64(v.viewH) {
+		v.barVisibility = ui.ScrollbarVisibility{}
+	} else if v.barVisibility.Update(p, 0, v.scroll, v.inView, v.thumb, false) {
 		v.barStyle = ui.ScrollbarStyle{}.Resolve(p.Theme())
 		bar := v.bar()
 		bar.Box.X, bar.Box.Y = r.X, r.Y

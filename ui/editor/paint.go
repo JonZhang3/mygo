@@ -899,18 +899,20 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 	v := &ed.view
 	ct := ed.theme
 	vertical, horizontal := ed.scrollbars()
-	// The thumbs and the carets' marks show while the pointer is over the
-	// editor, or drags a thumb, as a scroll container's do, or always
-	// when kept (KeepScrollbars), looking the same; the marks of changes,
-	// matches and diagnostics always.
-	shown := ed.pointerIn || ed.scrollbar.active || ed.o.keepScrollbars
+	if !vertical && !horizontal {
+		ed.barVisibility = ui.ScrollbarVisibility{}
+		return
+	}
+	shown := ed.barVisibility.Update(p, float64(ed.scrollX), ed.scrollY, ed.pointerIn, ed.scrollbar.active, ed.o.keepScrollbars)
 	if vertical {
 		width := ed.barWidth()
 		x := r.X + r.W - width
 		bar := ed.barIn(r, false)
 		// The track goes under the marks of changes, matches and
 		// diagnostics, and the thumb over them.
-		p.ScrollbarTrack(bar)
+		if ed.barVisibility.AcceptsInput() {
+			p.ScrollbarTrack(bar)
+		}
 		span := float32(ed.scrollMax()) + ed.viewH
 		mark := func(y float64, h float32, x0, w float32, c ui.Color) {
 			yy := r.Y + float32(y/float64(span))*r.H

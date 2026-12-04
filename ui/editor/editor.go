@@ -190,18 +190,19 @@ type editor struct {
 	// as its content; builtY is the part the last build built the blocks
 	// of (buildRange). builds counts its builds, and paintedBuild is the
 	// build its last paint followed.
-	shownY       [2]float64
-	pad          float64
-	builtY       [2]float64
-	builds       int
-	paintedBuild int
-	focused      bool // the editor and its window have the keyboard
-	blinkStart   time.Time
-	services     ui.Services
-	chord        *Binding
-	pointer      ui.Point
-	pointerIn    bool
-	hoverLine    int
+	shownY        [2]float64
+	pad           float64
+	builtY        [2]float64
+	builds        int
+	paintedBuild  int
+	focused       bool // the editor and its window have the keyboard
+	blinkStart    time.Time
+	services      ui.Services
+	chord         *Binding
+	pointer       ui.Point
+	pointerIn     bool
+	barVisibility ui.ScrollbarVisibility
+	hoverLine     int
 	// region is the part of the editor under the pointer, which its
 	// cursor and the scroll bars' highlight show.
 	region region

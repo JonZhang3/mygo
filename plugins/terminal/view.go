@@ -223,12 +223,13 @@ type view struct {
 	// barHeld tells that the primary button drags the scroll bar, held
 	// barGrab DIPs below the thumb's top; overBar that the pointer is over
 	// the bar, as of its last move, and barHover as of the last build;
-	// inView that the pointer was over the terminal, which shows the bar.
+	// inView that the pointer was over the terminal.
 	barHeld, overBar, barHover, inView bool
 	// barStyle is how the scroll bar looks, the theme's as of the last
 	// paint.
-	barStyle ui.ScrollbarStyle
-	barGrab  float32
+	barStyle      ui.ScrollbarStyle
+	barVisibility ui.ScrollbarVisibility
+	barGrab       float32
 	// hover is the link Command is held over, which a click opens and
 	// which shows underlined, hoverLink what it opens and hoverPath
 	// whether that is a file path (HoveredLink); linkPress: the primary
@@ -1393,6 +1394,9 @@ const scrollbarStrip = 12
 func (v *view) overScrollbar(x, y float32) bool {
 	if v.barHeld {
 		return true
+	}
+	if !v.barVisibility.AcceptsInput() {
+		return false
 	}
 	width := v.barStyle.TrackWidth
 	if width <= 0 {

@@ -6035,7 +6035,8 @@ func (_handle Element) KeepOpen() Element {
 // matters, as a long diff filling a window, shows how far down it is. The
 // bars look and take presses as they do on hover; Scrollbars(false) and
 // ScrollbarAxes still hide them. It applies where Scrollbars does (a code
-// editor's State has KeepScrollbars), and is not inherited.
+// editor's State has KeepScrollbars), and is not inherited. A desktop
+// visibility preference, as on macOS, takes precedence over KeepScrollbars.
 func (_handle Element) KeepScrollbars(keep bool) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -7817,7 +7818,7 @@ func (_handle Element) ScrollWith(scroller Element) Element {
 
 // ScrollbarAxes controls the horizontal and vertical indicators and their
 // pointer hit targets independently. Both are enabled by default, showing
-// while the container overflows and is hovered, or as KeepScrollbars says.
+// when the content overflows, following the desktop visibility preference.
 // Hiding the axis being dragged ends that drag. Wheel, TrackScroll, keyboard
 // focus and accessibility still scroll both axes.
 // Scrollbars(false) hides both regardless of call order; Scrollbars(true)

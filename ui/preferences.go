@@ -1,5 +1,7 @@
 package ui
 
+import "github.com/egoist/mygo/internal/platform"
+
 // Preferences are settings of the desktop that the system's own controls
 // follow. The default theme follows them, and Animate follows
 // ReduceMotion; a theme of your own (Context.SetTheme) and drawing of your
@@ -40,7 +42,21 @@ type Preferences struct {
 	// the opposite. Tooltips and what shows on hover alone want a pointer
 	// that hovers.
 	NoHover, NoAnyHover bool
+	// ScrollbarMode is the desktop's effective visibility preference.
+	ScrollbarMode ScrollbarMode
 }
+
+// ScrollbarMode controls when native UI shows scrollbars.
+type ScrollbarMode uint8
+
+const (
+	// ScrollbarDefault keeps the toolkit's hover and touch behavior.
+	ScrollbarDefault = ScrollbarMode(platform.ScrollbarDefault)
+	// ScrollbarWhenScrolling shows scrollbars during scroll activity.
+	ScrollbarWhenScrolling = ScrollbarMode(platform.ScrollbarWhenScrolling)
+	// ScrollbarAlways shows scrollbars wherever content overflows.
+	ScrollbarAlways = ScrollbarMode(platform.ScrollbarAlways)
+)
 
 // PointerAccuracy is how accurately a pointing device points.
 type PointerAccuracy uint8
@@ -81,6 +97,7 @@ func (rt *engine) preferences() Preferences {
 			AnyPointer:         PointerAccuracy(p.AnyPointer),
 			NoHover:            p.NoHover,
 			NoAnyHover:         p.NoAnyHover,
+			ScrollbarMode:      ScrollbarMode(p.ScrollbarMode),
 		}
 		if rt.prefs.TextScale <= 0 {
 			rt.prefs.TextScale = 1

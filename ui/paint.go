@@ -1540,21 +1540,28 @@ func (p *Painter) scrollbars(e *node) {
 	// A press takes the bars only where the window shows them
 	// (scrollbarPress). Kept, they show as on hover, so that the pointer
 	// coming over changes nothing.
-	hide, keep := st.barFlags == 0, st.barFlags&keepBarsVisible != 0
-	if !hide && !keep {
-		// The bars show on hover (hoverNeeds).
-		st.hoverLook = true
-	}
+	mode := p.Preferences().ScrollbarMode
+	hide := st.barFlags == 0
+	keep := mode == ScrollbarDefault && st.barFlags&keepBarsVisible != 0
 	// A finger is no pointer hovering, on it or after it, however it ended: only
 	// a mouse or a trackpad, as on a tablet, shows them by being over them.
 	hovered = hovered && !rt.lastPointerTouch
-	st.barsShown = !hide && (keep || hovered || dragging)
+	st.barsShown = false
+	if hide {
+		st.barVisibility = ScrollbarVisibility{}
+	} else {
+		st.barsShown = st.barVisibility.Update(p, st.scrollX, st.scrollY, hovered, dragging, keep)
+		if !keep && (mode == ScrollbarDefault || st.barsShown) {
+			// Hover reveals default bars and highlights any visible thumb.
+			st.hoverLook = true
+		}
+	}
 	style := *st.barStyle
 	fade := float32(1)
 	if !st.barsShown {
 		// A finger shows a thin thumb on no track for a moment as it moves
 		// the content, and it fades: no press takes it.
-		if touchBars == nil {
+		if mode != ScrollbarDefault || touchBars == nil {
 			return
 		}
 		fade = touchBars(st, rt)

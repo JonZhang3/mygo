@@ -209,10 +209,11 @@ type view struct {
 	thumbGrab float32
 	// barStyle is how the scroll bar looks, the theme's as of the last
 	// paint.
-	barStyle   ui.ScrollbarStyle
-	focused    bool
-	blinkStart time.Time
-	services   ui.Services
+	barStyle      ui.ScrollbarStyle
+	barVisibility ui.ScrollbarVisibility
+	focused       bool
+	blinkStart    time.Time
+	services      ui.Services
 	// changed is set by an edit of the user, which the next build reports.
 	changed bool
 	// numbers caches the numbers of the items of numbered lists, for the

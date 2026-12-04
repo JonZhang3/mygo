@@ -1362,7 +1362,17 @@ type Preferences struct {
 	// touch screen, and NoAnyHover that none can (hover and any-hover:
 	// none).
 	NoHover, NoAnyHover bool
+	ScrollbarMode       ScrollbarMode
 }
+
+// ScrollbarMode is the effective desktop scrollbar visibility preference.
+type ScrollbarMode uint8
+
+const (
+	ScrollbarDefault ScrollbarMode = iota
+	ScrollbarWhenScrolling
+	ScrollbarAlways
+)
 
 // PointerAccuracy is how accurately a pointing device points.
 type PointerAccuracy uint8
