@@ -1020,11 +1020,13 @@ func (v *view) drawScrollbar(p *ui.Painter, r ui.Rect) {
 	}
 	// Measure from the live end so ordinary output at the bottom does not
 	// continuously reveal the scrollbar.
-	if !v.barVisibility.Update(p, 0, float64(sb.Total)-float64(sb.Len)-float64(sb.Offset), v.inView, v.barHeld, false) {
+	opacity := v.barVisibility.Update(p, 0, float64(sb.Total)-float64(sb.Len)-float64(sb.Offset), v.inView, v.barHeld, false)
+	if opacity == 0 {
 		return
 	}
 	b := bar(sb, r)
 	b.Style = v.barStyle
+	b.Fade = 1 - opacity
 	p.Scrollbar(b, ui.ScrollbarState{Hovered: v.barHover, Dragging: v.barHeld, Color: color(v.colors.Foreground)})
 }
 

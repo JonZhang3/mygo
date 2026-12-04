@@ -33,6 +33,9 @@ type Scrollbar struct {
 	// to the style it resolves, so that Thumb and OffsetAt lay out the
 	// same thumb Painter.Scrollbar paints.
 	Style ScrollbarStyle
+	// Fade is the transparent fraction of the track and thumb, from 0
+	// (the style's full opacity) to 1 (invisible).
+	Fade float32
 }
 
 // ScrollbarStyle is how scroll bars look: the widths of their bars and
@@ -250,8 +253,8 @@ func (p *Painter) ScrollbarTrack(s Scrollbar) {
 		return
 	}
 	style := s.Style.Resolve(p.Theme())
-	if style.Track.A > 0 {
-		p.Fill(s.trackRect(style), style.Track, 0)
+	if track := style.Track.Alpha(1 - s.Fade); track.A > 0 {
+		p.Fill(s.trackRect(style), track, 0)
 	}
 }
 
@@ -276,7 +279,7 @@ func (p *Painter) ScrollbarThumb(s Scrollbar, st ScrollbarState) {
 	}
 	// A thumb with no room to grow changes color only while dragged, as
 	// VS Code's.
-	p.scrollThumbFill(s.thumbRect(style), s.Horizontal, st.Dragging && style.ThumbWidth+2 <= style.TrackWidth, c, style.Radius)
+	p.scrollThumbFill(s.thumbRect(style), s.Horizontal, st.Dragging && style.ThumbWidth+2 <= style.TrackWidth, c.Alpha(1-s.Fade), style.Radius)
 }
 
 // scrollThumbFill paints a thumb at bar, widened toward the view while

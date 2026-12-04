@@ -561,7 +561,7 @@ func TestScrollbarsFollowDesktopPreference(t *testing.T) {
 		}
 	}
 	setMode := func(mode ScrollbarMode) {
-		tt.SetPreferences(Preferences{ScrollbarMode: mode})
+		tt.SetPreferences(Preferences{ScrollbarMode: mode, ReduceMotion: true})
 	}
 	setMode(ScrollbarWhenScrolling)
 	tt.Move(94, 60)
@@ -583,4 +583,43 @@ func TestScrollbarsFollowDesktopPreference(t *testing.T) {
 	check(true)
 	setMode(ScrollbarWhenScrolling)
 	check(false)
+}
+
+// A transient scrollbar doesn't flash when scrolling restarts while it hides.
+func TestScrollbarFadeResumesFromCurrentOpacity(t *testing.T) {
+	tt := coreNewTester(func(c *context) {
+		coreScroll(c).Size(100, 100).Cache().
+			ScrollbarStyle(ScrollbarStyle{TrackWidth: 12, Track: RGB(240, 20, 30)}).
+			Children(func() { coreBox(c).Size(100, 400).Background(RGB(255, 255, 255)) })
+	}, 140, 140)
+	defer tt.rt.close()
+	tt.SetPreferences(Preferences{ScrollbarMode: ScrollbarWhenScrolling})
+	green := func() uint8 { return tt.Image().RGBAAt(94, 74).G }
+	hidden := green()
+	tt.Scroll(50, 50, 0, 40)
+	tt.Advance(35 * time.Millisecond)
+	appearing := green()
+	tt.Advance(100 * time.Millisecond)
+	visible := green()
+	if !(visible < appearing && appearing < hidden) {
+		t.Fatalf("expected a gradual reveal: hidden %d, appearing %d, visible %d", hidden, appearing, visible)
+	}
+
+	tt.Advance(600 * time.Millisecond)
+	fading := green()
+	if !(visible < fading && fading < hidden) {
+		t.Fatalf("expected a slower fade: visible %d, fading %d, hidden %d", visible, fading, hidden)
+	}
+	tt.Scroll(50, 50, 0, 40)
+	if resumed := green(); resumed <= visible || resumed >= hidden {
+		t.Fatalf("scroll restarted with a jump: opacity sample %d to %d", fading, resumed)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if got := green(); got != visible {
+		t.Fatalf("scrollbar did not return to full opacity: %d", got)
+	}
+	tt.Advance(time.Second)
+	if got := green(); got != hidden {
+		t.Fatalf("scrollbar still visible after the fade: %d", got)
+	}
 }

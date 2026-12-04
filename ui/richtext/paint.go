@@ -89,10 +89,11 @@ func (v *view) paint(p *ui.Painter, r ui.Rect) {
 	}
 	if v.opts.NoScrollbar || v.hs.top(len(v.paras)) <= float64(v.viewH) {
 		v.barVisibility = ui.ScrollbarVisibility{}
-	} else if v.barVisibility.Update(p, 0, v.scroll, v.inView, v.thumb, false) {
+	} else if opacity := v.barVisibility.Update(p, 0, v.scroll, v.inView, v.thumb, false); opacity > 0 {
 		v.barStyle = ui.ScrollbarStyle{}.Resolve(p.Theme())
 		bar := v.bar()
 		bar.Box.X, bar.Box.Y = r.X, r.Y
+		bar.Fade = 1 - opacity
 		p.Scrollbar(bar, ui.ScrollbarState{Hovered: v.inView, Dragging: v.thumb})
 	}
 	v.moved()

@@ -2,41 +2,82 @@ package ui
 
 import "time"
 
+const (
+	scrollbarFadeIn  = 80 * time.Millisecond
+	scrollbarHold    = 650 * time.Millisecond
+	scrollbarFadeOut = 220 * time.Millisecond
+)
+
 // ScrollbarVisibility tracks the desktop visibility policy for one viewport.
 // Its zero value is ready for use. Update it during painting.
 type ScrollbarVisibility struct {
-	mode        ScrollbarMode
-	seen, shown bool
-	x, y        float64
-	until       time.Time
+	mode                 ScrollbarMode
+	seen, shown, dragged bool
+	x, y                 float64
+	reveal, until        time.Time
+	from                 float32
 }
 
-// Update reports whether to draw a scrollbar for the current offset.
-// hovered and keep apply to the default toolkit policy. A drag keeps the
-// scrollbar visible in any mode.
-func (v *ScrollbarVisibility) Update(p *Painter, x, y float64, hovered, dragging, keep bool) bool {
-	mode := p.Preferences().ScrollbarMode
-	if v.mode != mode {
-		v.until = time.Time{}
+// Update returns the opacity at which to draw the scrollbar for the current
+// offset. Hovered and keep apply to the default toolkit policy. A drag keeps
+// the scrollbar visible in any mode.
+func (v *ScrollbarVisibility) Update(p *Painter, x, y float64, hovered, dragging, keep bool) float32 {
+	prefs := p.Preferences()
+	if v.mode != prefs.ScrollbarMode {
+		*v = ScrollbarVisibility{mode: prefs.ScrollbarMode}
 	}
-	switch mode {
+	var opacity float32
+	switch v.mode {
 	case ScrollbarAlways:
-		v.shown = true
+		opacity = 1
 	case ScrollbarWhenScrolling:
 		now := p.Now()
-		if dragging || v.seen && v.mode == mode && (v.x != x || v.y != y) {
-			v.until = now.Add(650 * time.Millisecond)
+		if dragging || v.dragged {
+			v.reveal, v.from = now, 1
+			v.until = now.Add(scrollbarHold)
+		} else if v.seen && (v.x != x || v.y != y) {
+			if !now.Before(v.until) {
+				// A new scroll during fade-out starts at the current opacity.
+				v.reveal, v.from = now, v.opacityAt(now)
+			}
+			v.until = now.Add(scrollbarHold)
 		}
-		remaining := v.until.Sub(now)
-		v.shown = remaining > 0
-		if v.shown {
-			p.After(remaining)
+		opacity = v.opacityAt(now)
+		held := now.Before(v.until)
+		switch {
+		case dragging:
+		case prefs.ReduceMotion:
+			opacity = 0
+			if held {
+				opacity = 1
+				p.After(v.until.Sub(now))
+			} else {
+				v.until = time.Time{}
+			}
+		case held && opacity == 1:
+			p.After(v.until.Sub(now))
+		case held || opacity > 0:
+			p.AnimationFrameRate(60)
 		}
 	default:
-		v.shown = hovered || dragging || keep
+		if hovered || dragging || keep {
+			opacity = 1
+		}
 	}
-	v.mode, v.seen, v.x, v.y = mode, true, x, y
-	return v.shown
+	v.seen, v.shown, v.dragged, v.x, v.y = true, opacity > 0, dragging, x, y
+	return opacity
+}
+
+func (v *ScrollbarVisibility) opacityAt(now time.Time) float32 {
+	if v.until.IsZero() {
+		return 0
+	}
+	if now.Before(v.until) {
+		t := min(max(float32(now.Sub(v.reveal))/float32(scrollbarFadeIn), 0), 1)
+		return v.from + (1-v.from)*EaseOut(t)
+	}
+	t := min(float32(now.Sub(v.until))/float32(scrollbarFadeOut), 1)
+	return 1 - EaseInOut(t)
 }
 
 // AcceptsInput reports whether the scrollbar can take a pointer press.

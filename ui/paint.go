@@ -1547,17 +1547,18 @@ func (p *Painter) scrollbars(e *node) {
 	// a mouse or a trackpad, as on a tablet, shows them by being over them.
 	hovered = hovered && !rt.lastPointerTouch
 	st.barsShown = false
+	fade := float32(0)
 	if hide {
 		st.barVisibility = ScrollbarVisibility{}
 	} else {
-		st.barsShown = st.barVisibility.Update(p, st.scrollX, st.scrollY, hovered, dragging, keep)
+		fade = st.barVisibility.Update(p, st.scrollX, st.scrollY, hovered, dragging, keep)
+		st.barsShown = fade > 0
 		if !keep && (mode == ScrollbarDefault || st.barsShown) {
 			// Hover reveals default bars and highlights any visible thumb.
 			st.hoverLook = true
 		}
 	}
 	style := *st.barStyle
-	fade := float32(1)
 	if !st.barsShown {
 		// A finger shows a thin thumb on no track for a moment as it moves
 		// the content, and it fades: no press takes it.
@@ -1583,12 +1584,13 @@ func (p *Painter) scrollbars(e *node) {
 	g := scrollBars(Rect{e.x, e.y, st.w, st.h}, st.barInset, float32(w), float32(h), float32(x), float32(y), st.flags, style, st.rtl)
 	g.vertical = g.vertical && st.barFlags&flagScrollY != 0
 	g.horizontal = g.horizontal && st.barFlags&flagScrollX != 0
-	if style.Track.A > 0 {
+	track := style.Track.Alpha(fade)
+	if track.A > 0 {
 		if g.vertical {
-			p.Fill(g.vTrack, style.Track, 0)
+			p.Fill(g.vTrack, track, 0)
 		}
 		if g.horizontal {
-			p.Fill(g.hTrack, style.Track, 0)
+			p.Fill(g.hTrack, track, 0)
 		}
 	}
 	// Hover colors the bar the pointer is over, and both while kept, as

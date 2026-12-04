@@ -903,11 +903,14 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 		ed.barVisibility = ui.ScrollbarVisibility{}
 		return
 	}
-	shown := ed.barVisibility.Update(p, float64(ed.scrollX), ed.scrollY, ed.pointerIn, ed.scrollbar.active, ed.o.keepScrollbars)
+	opacity := ed.barVisibility.Update(p, float64(ed.scrollX), ed.scrollY, ed.pointerIn, ed.scrollbar.active, ed.o.keepScrollbars)
 	if vertical {
 		width := ed.barWidth()
 		x := r.X + r.W - width
 		bar := ed.barIn(r, false)
+		if opacity > 0 {
+			bar.Fade = 1 - opacity
+		}
 		// The track goes under the marks of changes, matches and
 		// diagnostics, and the thumb over them.
 		if ed.barVisibility.AcceptsInput() {
@@ -971,13 +974,13 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 			}
 			mark(h.top(v.text.LineOf(d.Start)), v.lineHeight, width-3, 3, ct.SeverityColor(d.Severity))
 		}
-		if !shown {
+		if opacity == 0 {
 			return
 		}
 		// Carets.
 		if len(ed.sels) <= 100 {
 			for _, s := range ed.sels {
-				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
+				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5*opacity))
 			}
 		}
 		p.ScrollbarThumb(bar, ui.ScrollbarState{
@@ -985,8 +988,10 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
 			Dragging: ed.scrollbar.active && !ed.scrollbar.horizontal,
 		})
 	}
-	if horizontal && shown {
-		p.Scrollbar(ed.barIn(r, true), ui.ScrollbarState{
+	if horizontal && opacity > 0 {
+		bar := ed.barIn(r, true)
+		bar.Fade = 1 - opacity
+		p.Scrollbar(bar, ui.ScrollbarState{
 			Hovered:  ed.pointerIn && ed.region == regionHScroll,
 			Dragging: ed.scrollbar.active && ed.scrollbar.horizontal,
 		})
