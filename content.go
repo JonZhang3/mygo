@@ -167,6 +167,19 @@ func (w *Window) Invalidate() {
 	})
 }
 
+// Repaint requests a frame of the current Content without rebuilding its view.
+// It is safe from any goroutine and does nothing for a web page.
+func (w *Window) Repaint() {
+	if !w.content {
+		return
+	}
+	postMain(func() {
+		if w.conn != nil && w.native != nil && w.conn.Repaint != nil {
+			w.conn.Repaint()
+		}
+	})
+}
+
 // Update runs fn on the main thread, where the window's Content builds its
 // user interface, then redraws the Content. Goroutines change the state
 // the interface shows through it:

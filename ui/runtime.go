@@ -1484,6 +1484,17 @@ func (rt *engine) askLook() {
 	rt.host.requestFrame()
 }
 
+// requestRepaint schedules paint of the mounted elements. A pending build
+// already includes the new drawing state.
+func (rt *engine) requestRepaint() {
+	if rt.buildAsked || rt.inFrame {
+		return
+	}
+	rt.redraw = true
+	rt.pace(0)
+	rt.host.requestFrame()
+}
+
 // changed asks the host for a frame built anew after the app changed what
 // the view shows, from outside the view (surface.Conn.Changed).
 func (rt *engine) changed() {

@@ -90,6 +90,7 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 	conn.TitleBarChanged = rt.requestFrame
 	conn.ActiveChanged = rt.activeChanged
 	conn.Changed = rt.changed
+	conn.Repaint = rt.requestRepaint
 	conn.LocaleChanged = func() {
 		h.textLanguage()
 		rt.changed()
