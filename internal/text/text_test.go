@@ -400,6 +400,44 @@ func TestMaskLastsOnceDrawnAgain(t *testing.T) {
 	}
 }
 
+// Moving a glyph in the atlas must preserve its rasterized pixels, including
+// the glyphs a reader just scrolled away from.
+func TestMakeRoomRetainsRecentCoverageGlyphs(t *testing.T) {
+	s := newSystem()
+	s.frame = recentGlyphFrames + 2
+	add := func(a *scene.Atlas, used uint64, pixel byte) *atlasEntry {
+		t.Helper()
+		x, y, ok := a.Alloc(10, 10)
+		if !ok {
+			t.Fatal("fixture atlas is full")
+		}
+		pixels := make([]byte, 100*a.BPP)
+		pixels[0] = pixel
+		a.Put(x, y, 10, 10, pixels, 10*a.BPP)
+		return &atlasEntry{GlyphImage: GlyphImage{OK: true, X: uint16(x), Y: uint16(y), W: 10, H: 10}, used: used}
+	}
+	active, recent, expired := glyphKey{id: 1}, glyphKey{id: 2}, glyphKey{id: 3}
+	s.glyphs[active] = add(s.MaskAtlas, s.frame, 1)
+	s.glyphs[recent] = add(s.MaskAtlas, s.frame-recentGlyphFrames, 2)
+	s.glyphs[expired] = add(s.MaskAtlas, s.frame-recentGlyphFrames-1, 3)
+	group := runKey{key: "recent ligatures"}
+	s.runs[group] = add(s.MaskAtlas, s.frame-3, 4)
+	s.masks[1] = add(s.MaskAtlas, s.frame-1, 5)
+	s.leftOut(false, 32, 32)
+	s.MakeRoom()
+	for key, want := range map[glyphKey]byte{active: 1, recent: 2} {
+		if e := s.glyphs[key]; e == nil || s.maskPixel(e.GlyphImage) != want {
+			t.Fatalf("glyph %d lost its pixels after making room", key.id)
+		}
+	}
+	if e := s.runs[group]; e == nil || s.maskPixel(e.GlyphImage) != 4 {
+		t.Fatal("the recent glyph run lost its pixels")
+	}
+	if s.glyphs[expired] != nil || s.masks[1] != nil {
+		t.Fatal("expired text or an unused shape remained in the atlas")
+	}
+}
+
 func TestMakeRoom(t *testing.T) {
 	s := newSystem()
 	// Room for several old masks, so the test exercises eviction and

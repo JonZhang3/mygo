@@ -1,8 +1,10 @@
 package text
 
 import (
+	"cmp"
 	"image"
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/internal/scene"
 )
@@ -184,12 +186,17 @@ func (s *System) MakeRoom() {
 	s.forgetLeftOut()
 }
 
+const (
+	recentGlyphFrames    = 120
+	recentGlyphAtlasSize = 2048
+)
+
 func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 	a := s.MaskAtlas
 	if color {
 		a = s.ColorAtlas
 	}
-	var keep []*atlasEntry
+	var keep, recent []*atlasEntry
 	need := want
 	if !color {
 		for _, g := range s.transient {
@@ -205,58 +212,104 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 			keep = append(keep, e)
 		}
 	}
-	for k, e := range s.glyphs {
+	collect := func(e *atlasEntry) {
 		if !e.OK || e.inColor() != color {
-			continue // blank glyphs take no room
+			return
 		}
-		if e.used != s.frame {
-			delete(s.glyphs, k)
-			continue
+		switch {
+		case e.used == s.frame:
+			keep = append(keep, e)
+		case !color && !grow && s.frame-e.used <= recentGlyphFrames:
+			recent = append(recent, e)
 		}
-		keep = append(keep, e)
 	}
-	for k, e := range s.runs {
-		if e.inColor() != color {
-			continue
-		}
-		if e.used != s.frame {
-			delete(s.runs, k)
-			continue
-		}
-		keep = append(keep, e)
+	for _, e := range s.glyphs {
+		collect(e)
 	}
-	rects := make([]image.Rectangle, len(keep))
-	for i, e := range keep {
-		rects[i] = image.Rect(int(e.X), int(e.Y), int(e.X)+int(e.W), int(e.Y)+int(e.H))
-		need += (int(e.W) + 1) * (int(e.H) + 1)
+	for _, e := range s.runs {
+		collect(e)
 	}
-	// Shelves waste room: keep the atlas at most half full.
+	for _, e := range keep {
+		need += atlasEntryArea(e)
+	}
+	// Shelves waste room: keep the atlas at most half full. If current
+	// content still does not fit on a retry, preserve the existing recovery.
 	if grow {
 		a.Grow()
 	}
 	for (need*2 > a.W*a.H || size.X > a.W || size.Y > a.H) && a.Grow() {
 	}
+	required := len(keep)
+	if len(recent) != 0 {
+		keep = retainRecentGlyphs(a, keep, recent, need)
+	}
+	rects := make([]image.Rectangle, len(keep))
+	for i, e := range keep {
+		rects[i] = image.Rect(int(e.X), int(e.Y), int(e.X)+int(e.W), int(e.Y)+int(e.H))
+	}
 	pos, ok := a.Repack(rects)
+	if !ok && len(rects) > required {
+		// An area estimate cannot guarantee that the shelves fit.
+		keep = keep[:required]
+		pos, ok = a.Repack(rects[:required])
+	}
 	if !ok {
 		a.Reset()
-		for k, e := range s.glyphs {
-			if e.OK && e.inColor() == color {
-				delete(s.glyphs, k)
-			}
-		}
-		for k, e := range s.runs {
-			if e.inColor() == color {
-				delete(s.runs, k)
-			}
-		}
 		if !color {
 			clear(s.masks)
 		}
-		return
+		keep = nil
 	}
+	keptRecent := make(map[*atlasEntry]bool)
 	for i, e := range keep {
 		e.X, e.Y = uint16(pos[i].X), uint16(pos[i].Y)
+		if i >= required {
+			keptRecent[e] = true
+		}
 	}
+	discard := func(e *atlasEntry) bool {
+		return e.OK && e.inColor() == color && (!ok || e.used != s.frame && !keptRecent[e])
+	}
+	for k, e := range s.glyphs {
+		if discard(e) {
+			delete(s.glyphs, k)
+		}
+	}
+	for k, e := range s.runs {
+		if discard(e) {
+			delete(s.runs, k)
+		}
+	}
+}
+
+func atlasEntryArea(e *atlasEntry) int {
+	return (int(e.W) + 1) * (int(e.H) + 1)
+}
+
+// Retain a prefix ordered by recency. Only the visible working set can
+// exhaust the larger recovery budget.
+func retainRecentGlyphs(a *scene.Atlas, keep, recent []*atlasEntry, need int) []*atlasEntry {
+	budget := need
+	for _, e := range recent {
+		budget += atlasEntryArea(e)
+	}
+	for budget*2 > a.W*a.H && max(a.W, a.H) < recentGlyphAtlasSize {
+		a.Grow()
+	}
+	if max(a.W, a.H) > recentGlyphAtlasSize {
+		return keep
+	}
+	slices.SortFunc(recent, func(a, b *atlasEntry) int {
+		return cmp.Or(cmp.Compare(b.used, a.used), cmp.Compare(a.Y, b.Y), cmp.Compare(a.X, b.X))
+	})
+	for _, e := range recent {
+		need += atlasEntryArea(e)
+		if need*2 > a.W*a.H {
+			break
+		}
+		keep = append(keep, e)
+	}
+	return keep
 }
 
 // Glyph rasterizes glyph id of a font at scale pixels per DIP whose pen
