@@ -348,7 +348,8 @@ type engine struct {
 	// do in a Tester.
 	strict bool
 	// clock is a Tester's time, time.Now when nil.
-	clock func() time.Time
+	clock      func() time.Time
+	textWarmup func(scale float32, deadline time.Time)
 	// frameAt is the time of the next frame, when the display asked for it
 	// earlier than it draws (windowHost.waitDisplay).
 	frameAt time.Time
@@ -753,6 +754,7 @@ func (rt *engine) runFrame() {
 	rt.inFrame = true
 	defer rt.endFrame()
 
+	rt.textWarmup = nil
 	rt.buildAsked, rt.lookDue, rt.viewMoved = false, false, false
 	rt.frame++
 	rt.input = false
@@ -1006,6 +1008,10 @@ func (rt *engine) runFrame() {
 	rt.c.finish()
 	clear(rt.byID)
 	rt.stats.end(rt)
+	if warmup := rt.textWarmup; warmup != nil {
+		rt.textWarmup = nil
+		warmup(scale, time.Now().Add(time.Millisecond))
+	}
 }
 
 // now returns the time, which a Tester sets (clock).
