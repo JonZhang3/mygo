@@ -323,7 +323,15 @@ func (rt *engine) rehover(painted bool) {
 	}
 	old := rt.hover
 	build, look := rt.hoverNeeds(old, chain)
-	if !rt.setHover(chain) {
+	// Content that scrolled under a still pointer and then reflowed keeps
+	// the cursor waiting for it to settle (hoverScrolled).
+	took := false
+	if rt.cursorAt.IsZero() {
+		took = rt.setHover(chain)
+	} else {
+		took = rt.setHoverDeferringCursor(chain, rt.now())
+	}
+	if !took {
 		rt.chain = chain[:0]
 		return
 	}
