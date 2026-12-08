@@ -538,6 +538,12 @@ type engine struct {
 	wakeMu    sync.Mutex
 	wakeAt    time.Time
 	cursor    Cursor
+	// cursorAt, when set, is when the cursor the hover asks for while
+	// content scrolls under a still pointer is set: AppKit's cursor change
+	// costs milliseconds, and the rows passing under the pointer would
+	// change it every frame (hoverScrolled).
+	cursorAt    time.Time
+	deferCursor bool
 	// ime is the text input state the host has, and base the rune of the
 	// focused editor its text starts at.
 	// bouncing lists the containers springing back from past their ends, and
@@ -798,7 +804,7 @@ func (rt *engine) runFrame() {
 	}
 	// What the scrolls since the last frame bring under the pointer
 	// hovers as the view builds.
-	rt.hoverScrolled()
+	rt.hoverScrolled(now)
 
 	if rt.exitsBuilt {
 		// The last frame's elements stay as they are while this one builds,
@@ -1947,6 +1953,7 @@ func intersect(a, b Rect) Rect {
 // thumb being dragged wherever the pointer goes, show the default, not
 // the cursor of the text under the bar.
 func (rt *engine) updateCursor() {
+	rt.cursorAt = time.Time{}
 	if rt.pressed == nil && rt.scrollDrag.st == nil && rt.overWebView() {
 		// The page sets the cursor over it: it is set again as the
 		// pointer comes back.

@@ -259,7 +259,9 @@ func (rt *engine) setHover(chain []uint64) bool {
 	case look:
 		rt.askLook()
 	}
-	rt.updateCursor()
+	if !rt.deferCursor {
+		rt.updateCursor()
+	}
 	return true
 }
 
@@ -389,7 +391,14 @@ func (rt *engine) unhoverGone() bool {
 // pointer standing still. What reads its hover as it builds sees the frame
 // that shows the scroll as it is, rather than as it was until the frame
 // after (rehover), which then has nothing to change and asks for none.
-func (rt *engine) hoverScrolled() {
+func (rt *engine) hoverScrolled(now time.Time) {
+	if !rt.cursorAt.IsZero() {
+		if now.Before(rt.cursorAt) {
+			rt.scheduleAt(rt.cursorAt) // each frame arms the timer anew
+		} else {
+			rt.updateCursor()
+		}
+	}
 	if len(rt.hover) == 0 || !rt.pointerIn || rt.pressed != nil || rt.scrollDrag.st != nil {
 		return
 	}
@@ -418,11 +427,29 @@ func (rt *engine) hoverScrolled() {
 		break
 	}
 	old := rt.hover
-	if !rt.setHover(chain) {
+	if !rt.setHoverDeferringCursor(chain, now) {
 		rt.chain = chain[:0]
 		return
 	}
 	rt.chain = old[:0]
+}
+
+// cursorSettle is how long the content under a still pointer stays put
+// before the cursor follows the hover it scrolled under.
+const cursorSettle = 120 * time.Millisecond
+
+// setHoverDeferringCursor is setHover for content scrolling under the
+// pointer: the hover follows at once, the cursor once the content settles
+// or the pointer moves.
+func (rt *engine) setHoverDeferringCursor(chain []uint64, now time.Time) bool {
+	rt.deferCursor = true
+	took := rt.setHover(chain)
+	rt.deferCursor = false
+	if took {
+		rt.cursorAt = now.Add(cursorSettle)
+		rt.scheduleAt(rt.cursorAt)
+	}
+	return took
 }
 
 func (rt *engine) pointerMove(x, y float32) {
