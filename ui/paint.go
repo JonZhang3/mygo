@@ -23,6 +23,12 @@ type Painter struct {
 	clip      Rect
 	transform scene.Affine
 	inline    *node
+	// inlineAt is the text inline was when inlineStill was found, which
+	// tells that inlineM is the transform of all its glyphs, its inline
+	// elements all where it is (inlineTransform).
+	inlineAt    *node
+	inlineStill bool
+	inlineM     scene.Affine
 	// theme is that of the innermost Themed around the element painting
 	// (Theme), nil outside any.
 	theme *Theme
@@ -435,7 +441,7 @@ func (p *Painter) element(e *node) {
 					paintObjects(p, e.tl, ox, oy, e.objectFn)
 				}
 			}
-			p.inline = nil
+			p.inline, p.inlineAt = nil, nil
 		case kindImage:
 			if !e.contentSet || !p.contentImage(e) {
 				p.image(e)

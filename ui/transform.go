@@ -589,6 +589,26 @@ func (p *Painter) inlineTransform(runeIndex int) scene.Affine {
 	if p.inline == nil {
 		return scene.Affine{}
 	}
+	if p.inlineAt != p.inline {
+		// Where no inline element is moved from the text, nor posed,
+		// every glyph has the transform of the text's own: find it once.
+		var still func(e *node) bool
+		still = func(e *node) bool {
+			for ch := e.first; ch != nil; ch = ch.next {
+				if ch.world != p.inline.world || !still(ch) {
+					return false
+				}
+			}
+			return true
+		}
+		p.inlineAt, p.inlineStill = p.inline, still(p.inline)
+		if p.inlineStill {
+			p.inlineM = p.inlineOf(p.inline)
+		}
+	}
+	if p.inlineStill {
+		return p.inlineM
+	}
 	var find func(e *node, offset int) *node
 	find = func(e *node, offset int) *node {
 		for ch := e.first; ch != nil; ch = ch.next {
@@ -598,7 +618,12 @@ func (p *Painter) inlineTransform(runeIndex int) scene.Affine {
 		}
 		return e
 	}
-	e := find(p.inline, 0)
+	return p.inlineOf(find(p.inline, 0))
+}
+
+// inlineOf returns the transform of e, an inline element of the text being
+// painted, from the text.
+func (p *Painter) inlineOf(e *node) scene.Affine {
 	inv, ok := p.inline.world.Inverse()
 	if !ok {
 		return scene.Scaling(0, 0)
