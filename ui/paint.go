@@ -50,6 +50,9 @@ type Painter struct {
 	// owner is the state of the element painting, which keeps the scales
 	// its text rasterized at (glyphSpace).
 	owner *state
+	// drawn is the element whose Draw or DrawOver callback is painting,
+	// nil elsewhere (TextColor).
+	drawn *node
 	// copying tells that what paints is a copy of an element, as the one a
 	// drag paints under the pointer (paintDrag): the page of a web view
 	// stays where the element is, so the copy's hole tells nothing of how
@@ -130,6 +133,16 @@ func (rt *engine) paint(root *node, w, h, scale float32) {
 // and masks from.
 func atlasGenerations(s *scene.Scene) [2]uint64 {
 	return [2]uint64{s.MaskAtlas.Generation(), s.ColorAtlas.Generation()}
+}
+
+// TextColor returns the text color of the element whose Draw or DrawOver
+// callback is painting, its own or the one it inherits, for a drawing in
+// the color its text and icons take; the theme's text color elsewhere.
+func (p *Painter) TextColor() Color {
+	if p.drawn != nil {
+		return p.drawn.resolvedText().color
+	}
+	return p.Theme().Text
 }
 
 // Now returns the time of the frame being painted, which drawings that

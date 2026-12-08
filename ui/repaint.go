@@ -40,6 +40,9 @@ func (p *Painter) draw(e *node, box Rect, after bool) {
 	if after {
 		fn = e.paintAfterFn
 	}
+	saved := p.drawn
+	p.drawn = e
+	defer func() { p.drawn = saved }()
 	if p.drawing || p.s != &p.rt.scene {
 		// Into a layer or a canvas, painted whole.
 		fn(p, box)

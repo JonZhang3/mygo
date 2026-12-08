@@ -317,6 +317,14 @@ func coreIcon(c *context, s *SVG) *node {
 // Icon draws the shapes of an SVG fitted in r, in color c.
 func (p *Painter) Icon(s *SVG, r Rect, c Color) { p.drawIcon(s, r, c, 0) }
 
+// IconTurned draws s as Icon does, turned clockwise by degrees about the
+// center of r, as an icon element's Rotate turns it: rasterized at that
+// angle, so its edges stay as sharp as at rest, where a Transform would
+// turn the mask drawn upright.
+func (p *Painter) IconTurned(s *SVG, r Rect, c Color, degrees float32) {
+	p.drawIcon(s, r, c, degrees)
+}
+
 // Rotate rotates an element clockwise around its transform origin, which
 // changes no layout sizes. An Icon keeps turning its SVG artwork around its
 // center, as a spinner does:
