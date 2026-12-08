@@ -1846,6 +1846,11 @@ type ImageOptions struct {
 	// Tint multiplies its colors and alpha, as a colored filter would;
 	// zero for none.
 	Tint Color
+	// Radii round the corners of dst, top left, top right, bottom right
+	// and bottom left, as Fill's radius does: a rounded picture, as a
+	// device's screen, that a transform turns or scales without the mask
+	// a clip to its outline would make again at each size.
+	Radii [4]float32
 }
 
 // ImageRegion draws the part src of bitmap b, in its pixels (empty for all
@@ -1889,8 +1894,12 @@ func (p *Painter) ImageRegion(b *Bitmap, src, dst Rect, o ImageOptions) {
 	if p.transform.Set {
 		rect = scene.Rect{X: dst.X * p.scale, Y: dst.Y * p.scale, W: dst.W * p.scale, H: dst.H * p.scale}
 	}
-	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: shown, Src: sr, Opacity: p.opacity, Color: tint,
-		Pixelated: b.pixelated && shrink <= 1})
+	op := scene.Op{Kind: scene.OpImage, Rect: rect, Image: shown, Src: sr, Opacity: p.opacity, Color: tint,
+		Pixelated: b.pixelated && shrink <= 1}
+	if o.Radii != ([4]float32{}) {
+		op.Radii, op.Continuous = p.radii(o.Radii), continuousCorners
+	}
+	p.add(op)
 }
 
 // FocusRing draws the ring that shows the keyboard focus around r, whose
