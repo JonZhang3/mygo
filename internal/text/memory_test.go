@@ -229,7 +229,7 @@ func TestLayoutCacheCapsRecentBytes(t *testing.T) {
 // maxLayoutBytes and at most maxLargeLayoutBytes, and its size.
 func largeParagraph(t *testing.T, s *System) (Params, int) {
 	p := Params{Text: strings.Repeat("mixed 中文。 ", 10000), Width: 700}
-	n := layoutBytes(s.layout(p))
+	n := layoutBytes(s.layout(p), nil)
 	if n <= maxLayoutBytes || n > maxLargeLayoutBytes {
 		t.Fatalf("the paragraph's layout takes %d bytes", n)
 	}

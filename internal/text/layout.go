@@ -378,6 +378,8 @@ type Layout struct {
 	// included, Height the sum of the line heights.
 	Width, Height float32
 	boundaries    []int // retained whole-grapheme offsets for visual navigation
+	// gen is the System's generation when it was laid out (Generation).
+	gen uint64
 	// Truncated reports that MaxLines cut the text.
 	Truncated bool
 }
@@ -960,6 +962,7 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 		s.useLayout(c)
 		return &c.layout
 	}
+	from := l
 	if l == nil || !alike(l, p) {
 		l = nil
 		if u, ok := s.layouts[unwrappedParams(p)]; ok && p.Width > 0 && alike(&u.layout, p) {
@@ -968,7 +971,12 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 		}
 	}
 	var c *cached
-	if l != nil {
+	if l == nil && from != nil {
+		c = s.extend(from, p)
+	}
+	if c != nil {
+		c.bytes = layoutBytes(c, from)
+	} else if l != nil {
 		c = &cached{layout: *l, bytes: int(unsafe.Sizeof(cached{}))}
 		c.layout.Params.Width, c.layout.Params.Justify, c.layout.Params.Balance, c.layout.Params.Pretty = p.Width, p.Justify, p.Balance, p.Pretty
 		c.bytes += realign(&c.layout, l)
@@ -983,7 +991,7 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 		p.Style.Features = strings.Clone(p.Style.Features)
 		p.Style.Lang = strings.Clone(p.Style.Lang)
 		c = s.layout(p)
-		c.bytes = layoutBytes(c)
+		c.bytes = layoutBytes(c, nil)
 	}
 	// A large paragraph is kept only where it fits next to the layouts
 	// recent frames used: evicting those for it would have the ordinary
@@ -998,6 +1006,80 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 		s.useLayout(c)
 	}
 	return &c.layout
+}
+
+// extend lays out p from l, a layout of a text p's text continues, as text
+// streaming in grows: the paragraphs l ends before its last newline keep
+// their lines, which it shares, and only those after are laid out. It
+// returns nil where they would not lay out alike.
+func (s *System) extend(l *Layout, p Params) *cached {
+	q := l.Params
+	q.Text, q.Spans = p.Text, p.Spans
+	if q != p || l.gen != s.gen || l.Truncated || p.MaxLines > 0 || p.Justify || len(p.Text) <= len(l.Params.Text) || !strings.HasPrefix(p.Text, l.Params.Text) {
+		return nil
+	}
+	cut := len(l.Runes) - 1
+	for cut >= 0 && l.Runes[cut] != '\n' {
+		cut--
+	}
+	kept := 0
+	for kept < len(l.Lines) && l.Lines[kept].End <= cut {
+		kept++
+	}
+	if kept == 0 {
+		return nil
+	}
+	// The kept lines are where their alignment put them, in a box as wide
+	// as Width, or the longest line, which may grow: only lines at its left
+	// stay there.
+	if p.Width <= 0 {
+		for _, line := range l.Lines[:kept] {
+			// A right-to-left line takes Start and End the other way round.
+			if align := p.Align; line.RTL && align != Left && align != End || !line.RTL && align != Start && align != Left {
+				return nil
+			}
+		}
+	}
+	spans := DecodeSpans(p.Spans)
+	if p.Spans != l.Params.Spans && !slices.Equal(spansIn(spans, 0, cut), spansIn(DecodeSpans(l.Params.Spans), 0, cut)) {
+		return nil
+	}
+	s.made++
+	s.engine().resetScratch()
+	m := metricsOf(s.font(p.Style), p.Style)
+	p.Text = strings.Clone(p.Text)
+	p.Spans = strings.Clone(p.Spans)
+	p.Ellipsis = strings.Clone(p.Ellipsis)
+	p.Style.Family = strings.Clone(p.Style.Family)
+	p.Style.Features = strings.Clone(p.Style.Features)
+	p.Style.Lang = strings.Clone(p.Style.Lang)
+	runes := []rune(p.Text)
+	c := &cached{layout: Layout{Params: p, Runes: runes, gen: s.gen}}
+	n := &c.layout
+	if p.Style.Lang == "" {
+		p.Style.Lang = s.lang
+	}
+	if p.Style.TabSize > 0 && s.tabs != nil && strings.ContainsRune(p.Text, '\t') {
+		p.Style.tabStop = s.tabs(s, p.Style)
+	}
+	n.Lines = make([]Line, kept, kept+len(l.Lines)-kept+1)
+	copy(n.Lines, l.Lines[:kept])
+	for i := range n.Lines {
+		// The glyphs are shared: their carets and stops are found anew.
+		n.Lines[i].carets, n.Lines[i].stops, n.Lines[i].upstream = nil, nil, nil
+	}
+	last := n.Lines[kept-1]
+	y := last.Y + last.Height
+	for start := cut + 1; start <= len(runes); {
+		end := start
+		for end < len(runes) && runes[end] != '\n' {
+			end++
+		}
+		n.Lines, _ = s.paragraph(n.Lines, p, spans, runes, start, end, 0, end < len(runes), m, &y)
+		start = end + 1
+	}
+	s.arrange(n, p, y, kept)
+	return c
 }
 
 // alike reports whether p lays out as l, of the same text, but for where
@@ -1125,7 +1207,9 @@ func (s *System) overLayoutBudget(n int) bool {
 		s.layoutBytes+n > maxLayoutBytes && s.oldest != nil && s.frame-s.oldest.used >= liveLayoutFrames
 }
 
-func layoutBytes(c *cached) int {
+// layoutBytes estimates what c keeps alive, but for the glyphs its lines
+// share with from's, which from already counts (extend).
+func layoutBytes(c *cached, from *Layout) int {
 	l, p := &c.layout, c.layout.Params
 	n := int(unsafe.Sizeof(*c)+unsafe.Sizeof(p)) + len(p.Text) + len(p.Spans) + len(p.Ellipsis) + len(p.Style.Family) + len(p.Style.Features) + len(p.Style.Lang)
 	n += cap(l.Runes) * int(unsafe.Sizeof(rune(0)))
@@ -1135,11 +1219,18 @@ func layoutBytes(c *cached) int {
 	// Selection can create boundaries, caret positions and visual stops
 	// after insertion; reserve their room before caching the layout.
 	n += (len(l.Runes) + 1) * int(unsafe.Sizeof(int(0)))
-	for _, line := range l.Lines {
-		n += cap(line.Glyphs) * int(unsafe.Sizeof(Glyph{}))
+	for i, line := range l.Lines {
+		if from == nil || i >= len(from.Lines) || !sameGlyphs(line.Glyphs, from.Lines[i].Glyphs) {
+			n += cap(line.Glyphs) * int(unsafe.Sizeof(Glyph{}))
+		}
 		n += (line.End - line.Start + 1) * 2 * int(unsafe.Sizeof(float32(0))+unsafe.Sizeof(caretStop{}))
 	}
 	return n
+}
+
+// sameGlyphs reports whether a and b are the same glyphs in memory.
+func sameGlyphs(a, b []Glyph) bool {
+	return len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]
 }
 
 func (s *System) unlinkLayout(c *cached) {
@@ -1264,7 +1355,7 @@ func (s *System) layout(p Params) *cached {
 	m := metricsOf(s.font(p.Style), p.Style)
 	runes := []rune(p.Text)
 	spans := DecodeSpans(p.Spans)
-	c := &cached{layout: Layout{Params: p, Runes: runes}}
+	c := &cached{layout: Layout{Params: p, Runes: runes, gen: s.gen}}
 	l := &c.layout
 	// The layout keeps its parameters as they came; the engine shapes in
 	// the system's language where they name none.
@@ -1293,7 +1384,17 @@ func (s *System) layout(p Params) *cached {
 		}
 		start = end + 1
 	}
+	s.arrange(l, p, y, 0)
+	return c
+}
+
+// arrange sizes l, whose lines end at y, and aligns its lines from the
+// first-th on within the wrap width, or the longest line, the first beside
+// its indent.
+func (s *System) arrange(l *Layout, p Params, y float32, first int) {
+	runes := l.Runes
 	indent := max(p.Indent, 0)
+	l.Width = 0
 	for i, line := range l.Lines {
 		if i == 0 {
 			line.Width += indent
@@ -1301,14 +1402,12 @@ func (s *System) layout(p Params) *cached {
 		l.Width = max(l.Width, line.Width)
 	}
 	l.Height = y
-	// Align each line within the wrap width, or the longest line, the
-	// first beside its indent.
 	box := l.Width
 	if p.Width > 0 {
 		box = p.Width
 	}
 	justify, justified := p.Justify && p.Width > 0 && !p.NoWrap && s.justify != nil, false
-	for i := range l.Lines {
+	for i := first; i < len(l.Lines); i++ {
 		line := &l.Lines[i]
 		lo, hi := float32(0), box
 		if i == 0 {
@@ -1362,7 +1461,6 @@ func (s *System) layout(p Params) *cached {
 			l.Width = max(l.Width, line.Width)
 		}
 	}
-	return c
 }
 
 // tabStop returns the distance between the tab stops of a style, TabSize

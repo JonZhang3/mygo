@@ -2382,6 +2382,74 @@ func TestLayoutUnwrappedAtWidths(t *testing.T) {
 	}
 }
 
+// TestLayoutStreamingText checks that a text growing at its end, as a reply
+// streams in, lays out from its layout before as it would anew, shaping
+// again only its paragraphs from the last before on.
+func TestLayoutStreamingText(t *testing.T) {
+	style := Style{Size: 14, TabSize: 4}
+	text := "func main() {\n\tfmt.Println(\"Forest in the rain, and the sea at dusk\")\n}\n\nשלום עולם, and the harbor\r\nLighthouse keepers watch the ships come in at night\n\n"
+	spans := EncodeSpans([]Span{{End: 4, Weight: 700}, {End: 30}, {End: 34, Italic: true}, {End: len([]rune(text)) + 40}})
+	for _, c := range []struct {
+		name   string
+		p      Params
+		shares bool
+	}{
+		{"wrapping", Params{Style: style, Width: 160}, true},
+		{"unwrapped", Params{Style: style}, true},
+		{"no wrap", Params{Style: style, NoWrap: true}, true},
+		{"centered", Params{Style: style, Width: 160, Align: Center, Indent: 6}, true},
+		{"centered without width", Params{Style: style, Align: Center}, false},
+		{"at the right without width", Params{Style: style, Align: Right}, false},
+		// Right to left first: its lines at the left of the box stay.
+		{"right to left at the end without width", Params{Style: style, Align: End, Text: "שלום\nab\nLighthouse keepers watch the ships"}, true},
+		{"right to left at the right without width", Params{Style: style, Align: Right, Text: "שלום\nab\nLighthouse keepers watch the ships"}, false},
+		{"spans", Params{Style: style, Width: 160, Spans: spans}, true},
+		{"balanced", Params{Style: style, Width: 160, Balance: true}, true},
+		{"justified", Params{Style: style, Width: 160, Justify: true}, false},
+		{"cut", Params{Style: style, Width: 160, MaxLines: 3}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSystem()
+			runes := []rune(text)
+			if c.p.Text != "" {
+				runes = []rune(c.p.Text)
+			}
+			var last *Layout
+			reused := false
+			for end := 1; end <= len(runes); end += 3 {
+				p := c.p
+				p.Text = string(runes[:end])
+				var shared []Line
+				if last != nil {
+					shared = last.Lines
+				}
+				got := s.LayoutFrom(last, p)
+				want := &s.layout(p).layout
+				if got.Params != p {
+					t.Fatalf("at %d, the layout's parameters are %+v", end, got.Params)
+				}
+				if !sameLayout(got, want) {
+					t.Fatalf("at %d, the layout differs from one made anew:\n%+v\n%+v", end, got.Lines, want.Lines)
+				}
+				for i := range len(want.Runes) + 1 {
+					gx, gy, _ := got.CaretAt(CaretPosition{Index: i})
+					wx, wy, _ := want.CaretAt(CaretPosition{Index: i})
+					if gx != wx || gy != wy {
+						t.Fatalf("at %d, the caret at %d is at %v, %v, not %v, %v", end, i, gx, gy, wx, wy)
+					}
+				}
+				if len(shared) > 0 && len(got.Lines) > 0 && len(shared[0].Glyphs) > 0 && len(got.Lines[0].Glyphs) > 0 && &shared[0].Glyphs[0] == &got.Lines[0].Glyphs[0] {
+					reused = true
+				}
+				last = got
+			}
+			if reused != c.shares {
+				t.Errorf("shared lines with the layout before: %v, not %v", reused, c.shares)
+			}
+		})
+	}
+}
+
 // sameLayout reports whether a and b place the same glyphs on the same
 // lines.
 func sameLayout(a, b *Layout) bool {
