@@ -424,7 +424,7 @@ func (a *area) paint(e *node, p *Painter, ox, oy float32) {
 	}
 	if focused && !ed.readOnly {
 		rt := e.c.rt
-		phase := e.c.now.Sub(rt.blinkStart)
+		phase := p.Now().Sub(rt.blinkStart)
 		const blink = 530 * time.Millisecond
 		if (phase/blink)%2 == 0 && ed.caretWidth > 0 {
 			x, y, h := a.caretAt(ed, ed.caret, ed.composeCaret)
@@ -434,7 +434,9 @@ func (a *area) paint(e *node, p *Painter, ox, oy float32) {
 			op.Rect.W = max(round(ed.caretWidth*p.scale), 1)
 		}
 		if phase < 30*time.Second {
-			e.c.After(blink - phase%blink)
+			// The caret blinks in paint: the next phase repaints the
+			// input without building the view anew.
+			p.After(blink - phase%blink)
 		}
 	}
 }
