@@ -1403,6 +1403,13 @@ func initSurfaceCallbacks() {
 		if s := b().surfaceOf(data); s != nil {
 			gtkIMContextFocusOut(s.im)
 			s.down.clear()
+			if len(b().popups) > 0 {
+				// A context menu takes the focus while it shows, but its
+				// edit items act on what the window has focused, as they
+				// do where menus leave the focus be. PopupMenu tells of a
+				// focus that went elsewhere.
+				return false
+			}
 			s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
 		}
 		return false

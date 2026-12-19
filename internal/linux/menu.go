@@ -571,6 +571,11 @@ func (b *Backend) PopupMenu(m *platform.Menu, pw platform.Window, pos *platform.
 	b.popups = b.popups[:len(b.popups)-1]
 	gMainLoopUnref(loop)
 	gtkWidgetDestroy(menu)
+	if len(b.popups) == 0 && !w.closed && w.surface != nil && !gtkWidgetHasFocus(w.surface.area) {
+		// The blur held back while the menu showed. The focus coming back
+		// with the menu gone tells the content so.
+		w.surface.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
+	}
 }
 
 // Tray icons use AppIndicator (StatusNotifierItem), which shows a menu on
