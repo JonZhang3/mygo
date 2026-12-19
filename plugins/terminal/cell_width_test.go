@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	_ "embed"
 	"fmt"
 	"math"
 	"strings"
@@ -70,6 +71,36 @@ func TestCellWidthLiveGrid(t *testing.T) {
 		tt.Frame()
 		// Move the selection gesture's last click away from the next drag.
 		tt.ClickAt(x, y)
+	}
+}
+
+// Go Mono's ASCII, with a ligature of <=> as wide as its three cells.
+//
+//go:embed testdata/ligature-mono.ttf
+var ligatureMono []byte
+
+// A ligature as wide as the cells it spans leaves cells as wide as one
+// character.
+func TestCellWidthIgnoresLigatures(t *testing.T) {
+	loadLib(t)
+	if err := ui.RegisterFont(ligatureMono, "MyGo Ligature Mono"); err != nil {
+		t.Fatal(err)
+	}
+	font := Font{Family: "MyGo Ligature Mono", Size: 14}
+	f := font.key(1).variant(0)
+	one := ui.Shape("=", f)[0].Advance
+	if g := ui.Shape("<=>", f); len(g) != 1 || g[0].Advance < 2.9*one {
+		t.Fatalf("<=> shaped as %v, want one glyph three characters wide", g)
+	}
+	term, err := New(Options{Conn: newPipe(), Font: font, NoBlink: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 640, 240)
+	tt.Frame()
+	if got, limit := float32(term.v.cellW)/term.v.scale, one+1; got > limit {
+		t.Errorf("cells are %v wide, for characters %v wide", got, one)
 	}
 }
 

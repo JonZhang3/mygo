@@ -104,8 +104,14 @@ func (v *view) layout(r ui.Rect, scale float32) {
 		}
 		m := v.fonts[0].Metrics()
 		adv := float32(0)
-		for _, g := range ui.Shape(asciiPrintable, v.fonts[0]) {
-			adv = max(adv, g.Advance)
+		// One character at a time: shaped together, neighbors as <=> may
+		// make a ligature, a glyph as wide as all of their cells.
+		for i := range len(asciiPrintable) {
+			w := float32(0)
+			for _, g := range ui.Shape(asciiPrintable[i:i+1], v.fonts[0]) {
+				w += g.Advance
+			}
+			adv = max(adv, w)
 		}
 		v.fitW = max(int(math.Ceil(float64(adv*scale-0.05))), 1)
 		v.cellW = max(int(math.Ceil(float64(adv*fk.cellWidth*scale-0.05))), 1)
