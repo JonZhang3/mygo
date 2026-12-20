@@ -145,19 +145,18 @@ func (f *listFrame) placeReading(a int, ya, padBottom float64, cw, h float32, en
 			i, ok = p.resolve(s, n)
 		}
 		if ok && ensure(i) {
-			want := p.top
-			if !following || !reading.FollowTail {
-				want = f.readingTop(p, i, cw, float32(ht(i)))
-			}
-			// Include bottom padding in physical scroll extent only.
-			if _, measuredEnd := f.at[n-1]; measuredEnd && s.padTop+hs.top(i, gap)-want > .01 {
-				padBottom = max(padBottom, H-want-(hs.top(n, gap)-hs.top(i, gap)-gap))
-			}
-			if !following || !reading.FollowTail {
+			if following && reading.FollowTail {
+				// Following shows the real end. Space kept for the reader's
+				// place would push rows that shrank out of view above it.
+				ya = H - padBottom - ht(a)
+			} else {
+				want := f.readingTop(p, i, cw, float32(ht(i)))
+				// Include bottom padding in physical scroll extent only.
+				if _, measuredEnd := f.at[n-1]; measuredEnd && s.padTop+hs.top(i, gap)-want > .01 {
+					padBottom = max(padBottom, H-want-(hs.top(n, gap)-hs.top(i, gap)-gap))
+				}
 				a, ya = i, want
 				holding = true
-			} else {
-				ya = H - padBottom - ht(a)
 			}
 		}
 	}

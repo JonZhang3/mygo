@@ -195,3 +195,30 @@ func TestListReadingHoldsNestedControlUntilNavigation(t *testing.T) {
 		t.Fatalf("end navigation retained anchor %+v", after)
 	}
 }
+
+// A row shrinking below the end a list follows, as a reply once parsed or a
+// folded turn, must leave the last rows in view rather than space below them.
+func TestListReadingFollowsTheEndOfShrinkingRows(t *testing.T) {
+	reading := ListReading{FollowTail: true}
+	s := ListState{Reading: &reading, FollowEnd: true}
+	tall := float32(3000)
+	tt := NewTester(func(c *Context) {
+		List(c, &s, 10).Fill().ItemKey(func(i int) any { return i }).Rows(func(r ListRow) {
+			h := float32(100)
+			if r.Index == 8 {
+				h = tall
+			}
+			Box(r.Context).Height(h)
+		})
+	}, 360, 320)
+	for range 3 {
+		tt.Frame()
+	}
+	tall = 100
+	for range 3 {
+		tt.Frame()
+		if first, last := s.Visible(); first != 6 || last != 9 || reading.EndSpace() != 0 {
+			t.Fatalf("shows rows %d to %d with end space %v, want 6 to 9 with none", first, last, reading.EndSpace())
+		}
+	}
+}
