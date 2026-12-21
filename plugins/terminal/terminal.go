@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -214,6 +215,14 @@ type Options struct {
 	OnExit   func(code int)
 	OnBell   func()
 	OnNotify func(title, body string)
+	// OSC lists the numbers of operating system commands (ESC ] number ;
+	// text, ended by BEL or ESC \) that OnOSC receives, such as a
+	// program's private status reports, which the terminal itself ignores.
+	// OnOSC runs on a goroutine of the terminal with each one's number and
+	// text, in the order the program wrote them; a text longer than 4096
+	// bytes is dropped.
+	OSC   []int
+	OnOSC func(number int, text string)
 	// OnPasteStatus tells how a paste goes that a program reads itself
 	// (mode 5522, see PasteData), on a goroutine of the terminal: offered,
 	// then sending as the program reads, then sent; or not taken when the
@@ -542,6 +551,8 @@ type Terminal struct {
 	// once the program exits, including a terminal closed before it starts.
 	prompt   promptTracker
 	shellDir string
+	// osc is guarded by mu.
+	osc oscScanner
 
 	// clipForward are reads of the clipboard for a Mirror to pass on, with
 	// ClipboardForward: whether each is of the primary selection. The
@@ -614,6 +625,12 @@ type events struct {
 	title  bool
 	bells  int
 	notify [][2]string
+	osc    []oscCommand
+}
+
+type oscCommand struct {
+	number int
+	text   string
 }
 
 // New makes a terminal running opts.Command, or connected to opts.Conn.
@@ -625,6 +642,7 @@ func New(opts Options) (*Terminal, error) {
 	}
 	opts.Font.Features = append([]string(nil), opts.Font.Features...)
 	t := &Terminal{opts: opts, done: make(chan struct{})}
+	t.osc.numbers = slices.Clone(opts.OSC)
 	t.binds = keybinds(&opts)
 	t.size = gridSize{80, 24, 8, 16}
 	var err error
@@ -870,6 +888,11 @@ func (t *Terminal) write(p []byte) {
 		if t.opts.ShellIntegration {
 			t.prompt.feed(p)
 		}
+		if len(t.osc.numbers) > 0 {
+			t.osc.feed(p, func(number int, text string) {
+				t.events.osc = append(t.events.osc, oscCommand{number, text})
+			})
+		}
 		t.resetLeftModes()
 		t.term.Write(p)
 		ev, t.events = t.events, events{}
@@ -920,6 +943,11 @@ func (t *Terminal) fire(ev events, title string) {
 	for _, n := range ev.notify {
 		if o.OnNotify != nil {
 			o.OnNotify(n[0], n[1])
+		}
+	}
+	for _, c := range ev.osc {
+		if o.OnOSC != nil {
+			o.OnOSC(c.number, c.text)
 		}
 	}
 }
