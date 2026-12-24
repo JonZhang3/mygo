@@ -154,8 +154,9 @@ type MenuItem struct {
 	// Badge is text at the trailing edge of the item, such as a count or a
 	// latency. macOS puts the badges of a menu in a column after its longest
 	// label, aligned as BadgeAlign says, and draws them in a
-	// monospaced-digit font; other platforms show the badge after the label
-	// and subtitle.
+	// monospaced-digit font; Windows puts them where the shortcuts are, and
+	// before the item's own; Linux shows the badge after the label and
+	// subtitle.
 	Badge string
 	// BadgeAlign is where Badge sits in that column: BadgeAlignLeft,
 	// BadgeAlignCenter, or BadgeAlignRight (the default).

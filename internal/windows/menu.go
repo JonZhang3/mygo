@@ -151,9 +151,9 @@ func (b *Backend) buildMenu(m *platform.Menu, bar bool, owner int, accels map[ac
 		}
 		if it.Submenu != nil {
 			sub := b.buildMenu(it.Submenu, false, owner, accels, dpi)
-			procAppendMenuW.Call(h, flags|mfPopup, sub, uintptr(unsafe.Pointer(u16(menuLabel(it)))))
+			procAppendMenuW.Call(h, flags|mfPopup, sub, uintptr(unsafe.Pointer(u16(menuText(it, "", bar)))))
 			bitmap(it, uint32(pos), true)
-			look(&menuLook{label: menuLabel(it), submenu: true, icon: it.Icon})
+			look(&menuLook{label: menuLabel(it), trailing: menuTrailing(it, ""), submenu: true, icon: it.Icon})
 			continue
 		}
 		if it.Checked {
@@ -164,24 +164,22 @@ func (b *Backend) buildMenu(m *platform.Menu, bar bool, owner int, accels map[ac
 			e.dpi = dpi
 		}
 		cmd := b.menus.add(e)
-		label := menuLabel(it)
 		if it.Native != 0 {
 			// WebView2's item shows its shortcut as WebView2 words it, and
 			// WebView2 hears its key.
 			if it.Accelerator != "" {
 				e.accel = it.Accelerator
-				label += "\t" + e.accel
 			}
 		} else if a, err := accelerator.Parse(it.Accelerator, "windows"); err == nil && it.Accelerator != "" {
 			e.accel = acceleratorText(a)
-			label += "\t" + e.accel
 			if vk, ok := virtualKey(a.Key); ok && accels != nil {
 				accels[accelKey{vk: vk, mods: a.Modifiers}] = cmd
 			}
 		}
+		label := menuText(it, e.accel, bar)
 		procAppendMenuW.Call(h, flags, uintptr(cmd), uintptr(unsafe.Pointer(u16(label))))
 		e.bmp = bitmap(it, uint32(cmd), false)
-		e.look = look(&menuLook{label: menuLabel(it), accel: e.accel, radio: e.radio, icon: it.Icon})
+		e.look = look(&menuLook{label: menuLabel(it), trailing: menuTrailing(it, e.accel), radio: e.radio, icon: it.Icon})
 		if e.radio && e.look == nil {
 			setItemInfo(h, cmd, label, it.Enabled, it.Checked, true, false)
 		}
@@ -388,12 +386,9 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 		if e.uid != it.ID {
 			continue
 		}
-		label := menuLabel(it)
-		if e.accel != "" {
-			label += "\t" + e.accel
-		}
+		label := menuText(it, e.accel, e.dpi == 0)
 		if e.look != nil {
-			e.look.label, e.look.icon = menuLabel(it), it.Icon
+			e.look.label, e.look.trailing, e.look.icon = menuLabel(it), menuTrailing(it, e.accel), it.Icon
 			if it.Icon != nil && !e.look.icons {
 				b.menus.iconColumn(e.menu)
 			}
@@ -684,15 +679,35 @@ func atoi(s string) int {
 }
 
 // menuLabel is the text of an item's menu entry: its label, in which an
-// ampersand marks the mnemonic, and its subtitle and badge after it, in
-// which it is an ampersand.
+// ampersand marks the mnemonic, and its subtitle after it, in which it is
+// an ampersand.
 func menuLabel(it *platform.MenuItem) string {
 	label := it.Label
 	if it.Subtitle != "" {
 		label += " — " + strings.ReplaceAll(it.Subtitle, "&", "&&")
 	}
-	if it.Badge != "" {
-		label += "  " + strings.ReplaceAll(it.Badge, "&", "&&")
-	}
 	return label
+}
+
+// menuTrailing is the text at the trailing edge of an item: its badge, and
+// accel, its shortcut, after it.
+func menuTrailing(it *platform.MenuItem, accel string) string {
+	if it.Badge != "" && accel != "" {
+		return it.Badge + "  " + accel
+	}
+	return it.Badge + accel
+}
+
+// menuText is the string of an item in the native menu, which Windows puts
+// what follows a tab of in a column at the trailing edge of. A menu bar has
+// no such column: its items show their badge after the label.
+func menuText(it *platform.MenuItem, accel string, bar bool) string {
+	text, badge := menuLabel(it), strings.ReplaceAll(it.Badge, "&", "&&")
+	if bar && badge != "" {
+		text, badge = text+"  "+badge, ""
+	}
+	if trailing := menuTrailing(&platform.MenuItem{Badge: badge}, accel); trailing != "" {
+		text += "\t" + trailing
+	}
+	return text
 }

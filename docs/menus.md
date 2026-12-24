@@ -58,8 +58,9 @@ A `MenuItem` has:
   `BadgeShapeRounded` or `BadgeShapePill` on `KeepOpen` items (other items
   show a square for any shape). `BadgeColor` (a CSS color) is the
   background and `BadgeTextColor` the text color, with or without a
-  background. Other platforms show the badge after the label and subtitle,
-  and ignore the shape and colors;
+  background. Windows shows the badge in the column of the shortcuts, before
+  the item's own, and Linux after the label and subtitle; both ignore the
+  alignment, shape and colors;
 - `KeepOpen`, which keeps the menu open when the item is chosen on macOS.
   MyGo draws the item itself, with its label, badge and check mark, in a
   view that handles the click: the item's menu and the menu above it stay

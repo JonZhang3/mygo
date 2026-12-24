@@ -94,7 +94,7 @@ func fluentMenus() bool { return windows11() }
 type menuLook struct {
 	owner     int
 	label     string // with its mnemonic's &
-	accel     string
+	trailing  string // its badge and shortcut
 	separator bool
 	submenu   bool
 	radio     bool
@@ -498,8 +498,8 @@ func (b *Backend) itemWidth(l *menuLook, dpi int) int32 {
 	if l.icons {
 		w += toPx(menuIconColumn, dpi)
 	}
-	if l.accel != "" {
-		w += toPx(menuAccelGap, dpi) + textWidth(dc, f.accel, l.accel)
+	if l.trailing != "" {
+		w += toPx(menuAccelGap, dpi) + textWidth(dc, f.accel, strings.ReplaceAll(l.trailing, "&", "&&"))
 	}
 	if l.submenu {
 		w += toPx(menuChevronGap+menuChevron, dpi)
@@ -635,20 +635,23 @@ func (b *Backend) drawItem(hwnd uintptr, l *menuLook, d *drawItemStruct) {
 			flags |= dtHidePrefix
 		}
 		procSetTextColor.Call(dc, uintptr(fore))
-		// The label in the middle of the item, and its shortcut, smaller,
-		// on its baseline.
+		// The label in the middle of the item, and its badge and shortcut,
+		// smaller, on its baseline, before the chevron of a submenu.
 		label := textMetricsOf(dc)
 		y := r.Top + (r.Bottom-r.Top-label.Height)/2
 		text := rect{x, y, right, y + label.Height}
 		s := u16(l.label)
 		procDrawTextW.Call(dc, uintptr(unsafe.Pointer(s)), ^uintptr(0), uintptr(unsafe.Pointer(&text)), flags)
-		if l.accel != "" {
+		if l.trailing != "" {
+			if l.submenu {
+				right -= toPx(menuChevronGap+menuChevron, dpi)
+			}
 			procSelectObject.Call(dc, f.accel)
 			accel := textMetricsOf(dc)
 			y += label.Ascent - accel.Ascent
 			text := rect{x, y, right, y + accel.Height}
 			procSetTextColor.Call(dc, uintptr(secondary))
-			s := u16(l.accel)
+			s := u16(l.trailing)
 			procDrawTextW.Call(dc, uintptr(unsafe.Pointer(s)), ^uintptr(0), uintptr(unsafe.Pointer(&text)), dtSingleLine|dtRight|dtNoPrefix|dtNoClip)
 		}
 	})
