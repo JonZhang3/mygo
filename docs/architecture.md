@@ -748,7 +748,10 @@ features GTK 4 lacks become X11-only code beside it.
   window is created later, so the controls and the top edge go back to the
   top of the z-order when it appears. A window without a caption has no
   room for its menu bar: Alt and F10 open a popup holding the bar's own
-  submenus.
+  submenus. Titles the page draws itself show their menus as popups
+  (`PopupMenuBar`, `menutitles.go`): a message filter hook
+  (`WH_MSGFILTER`) sees what the popup's loop reads, and ends it for the
+  menu of another title the pointer or an arrow key reaches.
 - **Menus** are Win32's (`menu.go`). Popup menus follow the appearance
   through uxtheme's preferred app mode (ordinal 135); the menu bar follows
   nothing, so the window draws it, and covers the light line below it when

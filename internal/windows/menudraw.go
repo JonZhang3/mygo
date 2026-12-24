@@ -881,10 +881,11 @@ var (
 	procSaveDC              = gdi32.NewProc("SaveDC")
 	procRestoreDC           = gdi32.NewProc("RestoreDC")
 
-	// menuHookCallback and menuProcCallback are made once: callbacks are
-	// never freed.
+	// These callbacks are made once: callbacks are never freed.
 	menuHookCallback = sync.OnceValue(func() uintptr { return syscall.NewCallback(menuHook) })
 	menuProcCallback = sync.OnceValue(func() uintptr { return syscall.NewCallback(menuProc) })
+	// menuFilterCallback is of PopupMenuBar (menutitles.go).
+	menuFilterCallback = sync.OnceValue(func() uintptr { return syscall.NewCallback(menuFilter) })
 )
 
 // cwpStruct is CWPSTRUCT.

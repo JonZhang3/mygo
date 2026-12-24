@@ -174,6 +174,15 @@ type StyleBackend interface {
 	SetStyleSheet(css string) error
 }
 
+// MenuBarBackend shows the menus of a menu bar whose titles the content of a
+// window draws (Windows). PopupMenuBar shows menu(open) below titles[open],
+// which are relative to the window's content area, and another title's menu
+// as the user moves to it. It calls shown with the index of the menu that
+// shows, then with -1, and blocks until no menu shows. Main thread only.
+type MenuBarBackend interface {
+	PopupMenuBar(w Window, titles []Rect, open int, menu func(i int) *Menu, shown func(open int))
+}
+
 // WindowButtonsBackend reports the window buttons the desktop puts at the
 // start and at the end of title bars (Linux): "minimize", "maximize" and
 // "close", in their order, none where the desktop wants none. Main thread

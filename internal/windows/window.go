@@ -657,6 +657,10 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if wp == 0 { // the bar's, or the window menu's, not TrackPopupMenu's
 			w.takeKeyboardForMenus()
 		}
+	case wmMenuSelect:
+		if t := w.b.menuTitles; t != nil {
+			t.selected(wp, lp)
+		}
 	case wmExitMenuLoop:
 		w.inMenu = false
 		w.giveKeyboardBack()

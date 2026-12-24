@@ -288,6 +288,23 @@ hides until it leaves full screen. Alt and F10 still open its menus, in a
 popup from the top-left corner on Windows, and in the bar, which shows
 while they are open, on Linux.
 
+A window with a hidden title bar can draw the titles of its menus there, and
+show their menus with `Window.PopupMenuBar`, given where each title is:
+
+```go
+titles := []mygo.MenuBarTitle{
+	{Item: file, Bounds: mygo.Rectangle{X: 40, Width: 48, Height: 32}},
+	{Item: edit, Bounds: mygo.Rectangle{X: 88, Width: 48, Height: 32}},
+}
+w.PopupMenuBar(titles, 0, func(open int) {
+	highlighted = open // -1 once no menu shows
+	w.Invalidate()
+})
+```
+
+On Windows, pointing at another title or pressing Left and Right moves to its
+menu, as in a menu bar. Elsewhere the menu of the one title shows.
+
 ## Context menus
 
 `Menu.Popup` shows a menu at the mouse over a window and returns once it

@@ -112,6 +112,9 @@ type Backend struct {
 	menuGlass   bool
 	menuWindows map[uintptr]*menuWindow
 	popups      int
+	// menuTitles is the menu bar drawn by the content whose menus show, nil
+	// without one (menutitles.go).
+	menuTitles *menuTitles
 	// comp shows the controls of windows with a material behind them
 	// (compositor.go). compRetry is when to try making it again after
 	// compFails failures in a row, and composeAt when timerCompose draws
