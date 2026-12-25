@@ -303,8 +303,8 @@ w.PopupMenuBar(titles, 0, func(open int) {
 })
 ```
 
-On Windows, pointing at another title or pressing Left and Right moves to its
-menu, as in a menu bar. Elsewhere the menu of the one title shows.
+On Linux and Windows, pointing at another title or pressing Left and Right
+moves to its menu, as in a menu bar. Elsewhere the menu of the one title shows.
 
 ## Context menus
 

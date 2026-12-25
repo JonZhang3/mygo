@@ -16,9 +16,9 @@ type MenuBarTitle struct {
 
 // PopupMenuBar shows the submenu of titles[open] below its title, for a
 // window whose content draws the titles of its menu bar, as in a hidden
-// title bar. On Windows the menus then behave as those of a menu bar:
-// pointing at another title, and Left and Right at the edge of a menu, show
-// that title's menu instead, and a click on the title of the menu shown
+// title bar. On Linux and Windows the menus then behave as those of a menu
+// bar: pointing at another title, and Left and Right at the edge of a menu,
+// show that title's menu instead, and a click on the title of the menu shown
 // closes it. Elsewhere the one menu shows.
 //
 // shown is called on the main thread with the index of the menu that shows,

@@ -48,7 +48,8 @@ type Backend struct {
 	schemes      map[string]bool
 	signaled     atomic.Bool
 	quitLoops    []ptr
-	popups       []ptr // context menus being shown
+	popups       []ptr       // context menus being shown
+	menuTitles   *menuTitles // the menu bar the content draws, while its menus show
 	modals       []modal
 	trays        map[int]*tray
 	nextTray     int

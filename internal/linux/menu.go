@@ -518,6 +518,13 @@ func (b *Backend) PopupMenu(m *platform.Menu, pw platform.Window, pos *platform.
 	if w == nil {
 		return // nowhere to show it
 	}
+	b.popupMenu(m, w, pos, nil)
+}
+
+// popupMenu shows a context menu over a window, at the pointer without a
+// position, and blocks until it is dismissed. It calls opened, if any, with
+// the menu once that shows.
+func (b *Backend) popupMenu(m *platform.Menu, w *window, pos *platform.Point, opened func(menu ptr)) {
 	owner := newOwner()
 	defer dropOwner(owner)
 	menu := gtkMenuNew()
@@ -566,12 +573,16 @@ func (b *Backend) PopupMenu(m *platform.Menu, pw platform.Window, pos *platform.
 	connect(menu, "deactivate", cbMenuDeactivate, loop)
 	b.popups = append(b.popups, menu)
 	b.quitLoops = append(b.quitLoops, loop)
+	if opened != nil {
+		opened(menu)
+	}
 	gMainLoopRun(loop)
 	b.quitLoops = b.quitLoops[:len(b.quitLoops)-1]
 	b.popups = b.popups[:len(b.popups)-1]
 	gMainLoopUnref(loop)
 	gtkWidgetDestroy(menu)
-	if len(b.popups) == 0 && !w.closed && w.surface != nil && !gtkWidgetHasFocus(w.surface.area) {
+	another := b.menuTitles != nil && b.menuTitles.next >= 0 // menu of the bar shows next
+	if len(b.popups) == 0 && !another && !w.closed && w.surface != nil && !gtkWidgetHasFocus(w.surface.area) {
 		// The blur held back while the menu showed. The focus coming back
 		// with the menu gone tells the content so.
 		w.surface.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})

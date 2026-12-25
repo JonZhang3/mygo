@@ -482,6 +482,11 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
   decorations, unlike a frameless one, so the compositor's title bar, or a
   tiling compositor's lack of one, stands for the buttons, whatever the
   layout says.
+  Titles the page draws itself show their menus as context menus
+  (`PopupMenuBar`, `menutitles.go`). GTK gives a menu that shows, and holds
+  the grab, the events of the window's other widgets, so signal handlers on
+  the menu and its submenus see the pointer reach another title, or an arrow
+  key leave the menu, and close it for that title's menu.
 - The app's GTK style sheet (`Theme.SetGTKCSS`, `style.go`) is a
   `GtkCssProvider` of its own for the default screen, at
   `GTK_STYLE_PROVIDER_PRIORITY_USER`: GTK 3 looks providers up from the

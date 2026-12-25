@@ -175,7 +175,7 @@ type StyleBackend interface {
 }
 
 // MenuBarBackend shows the menus of a menu bar whose titles the content of a
-// window draws (Windows). PopupMenuBar shows menu(open) below titles[open],
+// window draws (Linux, Windows). PopupMenuBar shows menu(open) below titles[open],
 // which are relative to the window's content area, and another title's menu
 // as the user moves to it. It calls shown with the index of the menu that
 // shows, then with -1, and blocks until no menu shows. Main thread only.
