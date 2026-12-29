@@ -425,7 +425,7 @@ func (v *view) setStyle(f ui.Font, lineHeight, scale float32, tabSize int) {
 	v.font, v.style, v.lineHeight, v.tabSize, v.scale = f, style, lh, tabSize, scale
 	v.heights.lh = lh
 	v.heights.dirty = true
-	a, d, _ := sys.Metrics(style)
+	a, d, _, _ := sys.Metrics(style)
 	v.ascent, v.descent = a, d
 	v.widths.reset(style, sys)
 	v.charWidth = v.widths.of('0')

@@ -1323,10 +1323,10 @@ func (e *coreText) positions(f *Font, scale float32, _ bool) (int, bool) {
 	return min(5, max(1, int(math.Ceil(100/(3*px)-1e-9)))), false
 }
 
-// baseline is the whole pixel at or below y: Core Graphics draws a glyph
-// from the pixel below its pen in its y-up space, as AppKit does on
-// flipped views.
-func (e *coreText) baseline(y float32) float32 { return float32(math.Ceil(float64(y) - 1e-3)) }
+// baseline is the nearest whole pixel. AppKit's is the one at or below y,
+// which draws text a quarter of a point low on average on Retina displays,
+// beside icons drawn where they are laid out.
+func (e *coreText) baseline(y float32) float32 { return float32(math.Round(float64(y))) }
 
 // textParams leaves coverage as it is: Core Graphics blends text in sRGB
 // space, as renderers do, without subpixels since macOS 10.14.

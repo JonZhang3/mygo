@@ -1307,13 +1307,18 @@ func (s *System) Shape(p Params) *Layout {
 	return &s.layout(p).layout
 }
 
-// Metrics returns the ascent, descent and default line height of a style.
-func (s *System) Metrics(style Style) (ascent, descent, lineHeight float32) {
+// Metrics returns the ascent, descent and default line height of a style,
+// and the height of its capitals (Font.CapHeight).
+func (s *System) Metrics(style Style) (ascent, descent, lineHeight, capHeight float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.takeAppFonts()
-	m := metricsOf(s.font(style), style)
-	return m.ascent, m.descent, m.lineHeight
+	f := s.font(style)
+	m := metricsOf(f, style)
+	if f != nil {
+		capHeight = f.CapHeight
+	}
+	return m.ascent, m.descent, m.lineHeight, capHeight
 }
 
 // font returns the font of a style.
@@ -1323,6 +1328,9 @@ func (s *System) font(style Style) *Font {
 		return f
 	}
 	f := s.engine().font(key)
+	if f != nil && f.CapHeight == 0 {
+		f.CapHeight = s.capHeight(f, key)
+	}
 	if len(s.fonts) >= 1024 {
 		clear(s.fonts)
 	}
@@ -1330,10 +1338,48 @@ func (s *System) font(style Style) *Font {
 	return f
 }
 
-// lineMetrics are the vertical metrics of a style's lines.
-type lineMetrics struct {
-	ascent, descent, lineHeight float32
+// capHeight measures the capital H of f, the font of style, or returns 0
+// when f lacks it. It takes room from the engine's scratch, so it runs
+// before the text of a layout is shaped.
+func (s *System) capHeight(f *Font, style Style) float32 {
+	defer s.engine().resetScratch()
+	for _, line := range s.engine().shape([]rune{'H'}, style, nil, 0, false, false) {
+		for _, run := range line.runs {
+			if run.font != f || len(run.glyphs) != 1 {
+				continue
+			}
+			// Drawn large, the height is exact to a hundredth of the em,
+			// and hinting does not matter.
+			const pixels = 200
+			scale := pixels / style.FontSize()
+			b := s.engine().glyph(f, run.glyphs[0].ID, scale, 0, 0, false)
+			if b.color || b.subpixel {
+				continue
+			}
+			// The image may have empty rows around the glyph.
+			for y := range b.h {
+				if slices.Max(b.pix[y*b.w:(y+1)*b.w]) >= 128 {
+					return max(float32(-b.top-y)/scale, 0)
+				}
+			}
+		}
+	}
+	return 0
 }
+
+// lineMetrics are the vertical metrics of a style's lines. middle is how
+// far above the baseline the middle of the text is, which goes in the
+// middle of the line: half the height of a capital, close to the middle of
+// CJK characters too. The middle of a font's ascent and descent is not
+// that of its glyphs: San Francisco's text would stand 0.03 em low.
+type lineMetrics struct {
+	ascent, descent, lineHeight, middle float32
+}
+
+// middleSlack is how far, in ems, the ascent or descent of a font may reach
+// out of a line for its text to stand in the middle: fonts leave that much
+// room around their glyphs.
+const middleSlack = 0.1
 
 func metricsOf(f *Font, style Style) lineMetrics {
 	size := style.FontSize()
@@ -1345,6 +1391,10 @@ func metricsOf(f *Font, style Style) lineMetrics {
 	m.lineHeight = m.ascent + m.descent + gap
 	if style.LineHeight > 0 {
 		m.lineHeight = style.LineHeight * size
+	}
+	m.middle = (m.ascent - m.descent) / 2
+	if f != nil && f.CapHeight > 0 {
+		m.middle = f.CapHeight / 2
 	}
 	return m
 }
@@ -1699,6 +1749,10 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 		}
 	}
 	size := p.Style.FontSize()
+	// What must stay within the line: the fonts of the text less
+	// middleSlack, and all of larger text, shifted text and objects.
+	slack := middleSlack * size
+	above, below := m.ascent-slack, m.descent-slack
 	x0 := float32(math.MaxFloat32)
 	starts := *buf
 	for _, run := range sl.runs {
@@ -1709,6 +1763,11 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 			if f.Size > 0 {
 				runSize = f.Size // a span of another size
 			}
+			spare := float32(0)
+			if runSize <= size {
+				spare = slack
+			}
+			above, below = max(above, f.Ascent-spare), max(below, f.Descent-spare)
 		}
 		// A cluster holds the runes up to the next one of its run: the next
 		// glyph's, as for most text, whose clusters ascend one to a glyph.
@@ -1753,9 +1812,11 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 						g.Object, g.Advance, g.ID = true, sp.ObjectWidth, 0
 						line.Ascent = max(line.Ascent, sp.ObjectHeight+shift)
 						line.Descent = max(line.Descent, sp.ObjectDescent-shift)
+						above, below = max(above, sp.ObjectHeight+shift), max(below, sp.ObjectDescent-shift)
 					case shift != 0 && g.Font != nil:
 						line.Ascent = max(line.Ascent, g.Font.Ascent+shift)
 						line.Descent = max(line.Descent, g.Font.Descent-shift)
+						above, below = max(above, g.Font.Ascent+shift), max(below, g.Font.Descent-shift)
 					}
 					g.Y -= shift
 				}
@@ -1776,7 +1837,8 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 	line.Width = max(line.Width, 0)
 	line.Height = max(m.lineHeight, line.Ascent+line.Descent)
 	line.Y = *y
-	line.Baseline = *y + (line.Height-line.Ascent-line.Descent)/2 + line.Ascent
+	// The line is at least as tall as above and below together.
+	line.Baseline = *y + max(above, min(line.Height-below, line.Height/2+m.middle))
 	for i := range line.Glyphs {
 		line.Glyphs[i].X -= x0
 		line.Glyphs[i].Y += line.Baseline

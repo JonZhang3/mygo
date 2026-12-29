@@ -1220,8 +1220,9 @@ func (e *pangoEngine) ink(f *Font, id uint32) (a, b float32, ok bool) {
 	return float32(ink.x) / pangoScale, float32(ink.x+ink.width) / pangoScale, true
 }
 
-// baseline is the whole pixel at or above y, as a GTK label's.
-func (e *pangoEngine) baseline(y float32) float32 { return float32(math.Floor(float64(y) + 1e-3)) }
+// baseline is the nearest whole pixel. A GTK label's is the one at or above
+// y, which draws text half a pixel high on average beside icons.
+func (e *pangoEngine) baseline(y float32) float32 { return float32(math.Round(float64(y))) }
 
 func (e *pangoEngine) glyph(f *Font, id uint32, scale, dx float32, _ Shade, subpixel bool) bitmap {
 	// Pango's empty glyphs, and the boxes it draws for missing ones, are

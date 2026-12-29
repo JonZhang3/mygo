@@ -5328,9 +5328,11 @@ either.
     positions a pixel for ClearType, eight in natural, four in natural
     symmetric and two in downsampled rendering, whole pixels in GDI and
     aliased rendering, the nearest to the pen; GTK's whole pixels, as Pango rounds glyph
-    positions. `System.Baseline` snaps baselines likewise: down to the
-    next pixel on macOS (Core Graphics floors in its y-up space),
-    to the nearest on Windows, up on Linux. A glyph off its line's
+    positions. `System.Baseline` snaps baselines to the nearest pixel
+    everywhere, where AppKit goes down and GTK up, so that text stays in
+    the middle of its line, beside icons, which are not snapped. The
+    middle of a capital (`Font.CapHeight`) goes there, not that of the
+    font's ascent and descent. A glyph off its line's
     baseline (`Glyph.Y`), as a mark that shaping puts above or below its
     base (OpenType's mark positioning) or a span's glyphs that
     `BaselineShift` moves, sits on a baseline of its own, snapped alike.

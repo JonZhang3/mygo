@@ -1988,7 +1988,7 @@ func TestFontOfKeptLayoutOutlivesFlush(t *testing.T) {
 // TestPlacement checks that glyphs go to the positions within a pixel the
 // system's text stack draws them at, and baselines to its whole pixels:
 // Core Graphics' two positions a pixel at 26 pixels an em, left of the pen,
-// and baselines down to the next pixel; GTK's whole pixels.
+// GTK's whole pixels, and baselines on the nearest pixel.
 func TestPlacement(t *testing.T) {
 	s := newSystem()
 	l := s.Layout(Params{Text: "l", Style: Style{Size: 13}})
@@ -2000,15 +2000,15 @@ func TestPlacement(t *testing.T) {
 		if !same(at(10), at(10.49)) || same(at(10), at(10.5)) {
 			t.Error("not two positions a pixel")
 		}
-		if b := s.Baseline(20.01); b != 21 {
-			t.Errorf("baseline 20.01 drawn at %v", b)
+		if b := s.Baseline(20.4); b != 20 {
+			t.Errorf("baseline 20.4 drawn at %v", b)
 		}
 	case "linux":
 		// Pango rounds glyph positions to the nearest whole pixel, as GTK.
 		if !same(at(10), at(10.49)) || same(at(10), at(10.5)) {
 			t.Error("not two positions a pixel")
 		}
-		if b := s.Baseline(20.9); b != 20 {
+		if b := s.Baseline(20.9); b != 21 {
 			t.Errorf("baseline 20.9 drawn at %v", b)
 		}
 	case "windows":
@@ -2470,4 +2470,29 @@ func sameLayout(a, b *Layout) bool {
 		}
 	}
 	return true
+}
+
+// Capitals stand in the middle of their line, whatever room the font leaves
+// above and below its glyphs, so that a label lines up with an icon centered
+// beside it. An inline object still fits in its line.
+func TestTextStandsInTheMiddle(t *testing.T) {
+	s := newSystem()
+	for _, family := range []string{"", "serif", "monospace"} {
+		for _, height := range []float32{0, 1.2, 2} {
+			style := Style{Family: family, Size: 14, LineHeight: height}
+			line := s.Layout(Params{Text: "HEH", Style: style}).Lines[0]
+			f := line.Glyphs[0].Font
+			if f.CapHeight < 7 || f.CapHeight > 12 {
+				t.Fatalf("%q: capitals %v high", family, f.CapHeight)
+			}
+			if d := line.Baseline - f.CapHeight/2 - (line.Y + line.Height/2); math.Abs(float64(d)) > 0.01 {
+				t.Errorf("%q, line height %v: capitals %v below the middle", family, height, d)
+			}
+		}
+	}
+	const object = "a\ufffc"
+	line := s.Layout(Params{Text: object, Style: Style{Size: 14}, Spans: EncodeSpans([]Span{{End: 1}, {End: 2, ObjectWidth: 10, ObjectHeight: 60, ObjectDescent: 1}})}).Lines[0]
+	if line.Baseline < 60 || line.Height-line.Baseline < 1 {
+		t.Errorf("an object 60 high has its baseline at %v of %v", line.Baseline, line.Height)
+	}
 }

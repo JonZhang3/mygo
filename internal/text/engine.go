@@ -168,6 +168,11 @@ type Font struct {
 	// Ascent, Descent and LineGap are the font's vertical metrics in
 	// DIPs.
 	Ascent, Descent, LineGap float32
+	// CapHeight is how tall its capital H draws, in DIPs, or 0 for a font
+	// without the letter. It is measured, as some fonts state another in
+	// their tables (PingFang SC .86 of the em, for .71). Only a font that a
+	// style asked for has it (System.font).
+	CapHeight float32
 
 	native uintptr // the engine's font
 	// data is what an engine keeps of the font in Go, which lives as long

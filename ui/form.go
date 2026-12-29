@@ -426,17 +426,18 @@ func inputBorder(t *Theme, box, in *node) {
 // takes the baseline a line of the others' text centered on its first
 // control would have.
 func alignBaselines(e *node) {
-	var ascent, descent float32
-	for ch := e.first; ch != nil && ascent == 0; ch = ch.next {
+	// How far above its baseline the first line of text has its middle.
+	var middle float32
+	for ch := e.first; ch != nil && middle == 0; ch = ch.next {
 		if l := firstLine(ch); l != nil && ch.flags&flagAbsolute == 0 {
-			ascent, descent = l.Ascent, l.Descent
+			middle = l.Baseline - l.Y - l.Height/2
 		}
 	}
-	if ascent == 0 {
+	if middle == 0 {
 		return
 	}
 	at := func(ch *node) (float32, bool) {
-		b, _, ok := anchor(ch, ascent, descent)
+		b, _, ok := anchor(ch, middle)
 		return b, ok
 	}
 	var top float32
@@ -463,7 +464,7 @@ func alignBaselines(e *node) {
 // description under it. In a row, whose children sit side by side, text
 // comes before what is drawn beside it, as a status dot or an icon. text
 // reports whether the baseline is that of a text.
-func anchor(e *node, ascent, descent float32) (b float32, text, ok bool) {
+func anchor(e *node, middle float32) (b float32, text, ok bool) {
 	if e.flags&flagInvisible != 0 || e.hidden {
 		return 0, false, false
 	}
@@ -476,7 +477,7 @@ func anchor(e *node, ascent, descent float32) (b float32, text, ok bool) {
 			return b, true, true
 		}
 		if e.h > 0 {
-			return e.h/2 + (ascent-descent)/2, false, true
+			return e.h/2 + middle, false, true
 		}
 		return 0, false, false
 	}
@@ -486,7 +487,7 @@ func anchor(e *node, ascent, descent float32) (b float32, text, ok bool) {
 		if ch.flags&(flagAbsolute|flagInvisible) != 0 {
 			continue
 		}
-		b, text, ok := anchor(ch, ascent, descent)
+		b, text, ok := anchor(ch, middle)
 		if !ok {
 			continue
 		}
