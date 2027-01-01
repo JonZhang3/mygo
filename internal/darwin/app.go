@@ -70,6 +70,9 @@ type Backend struct {
 	// dockMenu is returned by applicationDockMenu: (retained).
 	dockMenu      id
 	dockMenuOwner int
+	// regularOnActive is set while a tray icon's menu has made the regular
+	// app accessory, to show over another app's full screen (tray.popUp).
+	regularOnActive bool
 }
 
 // New creates the macOS backend.
@@ -163,6 +166,8 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 		uintptr(nsString("NSSystemColorsDidChangeNotification")), 0)
 	send(send(workspace(), "notificationCenter"), "addObserver:selector:name:object:", uintptr(b.delegate), uintptr(sel("preferencesChanged:")),
 		uintptr(nsString("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification")), 0)
+	send(send(workspace(), "notificationCenter"), "addObserver:selector:name:object:", uintptr(b.delegate), uintptr(sel("activeSpaceChanged:")),
+		uintptr(nsString("NSWorkspaceActiveSpaceDidChangeNotification")), 0)
 	// The languages and regional formats of the user: Foundation tells of
 	// a new current locale, and System Settings of new languages, a new
 	// time and date format, which the current locale may not change. The
@@ -373,6 +378,7 @@ func registerAppDelegate() {
 			return true
 		}),
 		method("applicationDidBecomeActive:", func(self id, _ objc.SEL, n id) {
+			theBackend.regularAgain()
 			theBackend.h.DidBecomeActive()
 		}),
 		method("applicationDidResignActive:", func(self id, _ objc.SEL, n id) {
@@ -409,6 +415,12 @@ func registerAppDelegate() {
 			theBackend.refreshSystemBackings()
 			theBackend.h.ThemeChanged()
 		}),
+		method("activeSpaceChanged:", func(self id, _ objc.SEL, n id) {
+			// A change while the menu shows is not the user leaving it.
+			if openTrayMenu == 0 {
+				theBackend.regularAgain()
+			}
+		}),
 		method("localeChanged:", func(self id, _ objc.SEL, n id) {
 			theBackend.h.LocaleChanged()
 		}),
@@ -417,7 +429,19 @@ func registerAppDelegate() {
 
 type appController struct{ b *Backend }
 
+// regularAgain gives the app its Dock icon back that a tray icon's menu took
+// (regularOnActive): as the app becomes active, or the user leaves the Space
+// the menu showed on. As the menu closes would be too early: an app that turns
+// regular there takes the user to its own Space.
+func (b *Backend) regularAgain() {
+	if b.regularOnActive {
+		b.regularOnActive = false
+		send(b.app, "setActivationPolicy:", nsApplicationActivationPolicyRegular)
+	}
+}
+
 func (a appController) SetActivationPolicy(p string) {
+	a.b.regularOnActive = false
 	send(a.b.app, "setActivationPolicy:", activationPolicy(p))
 	if p == "regular" {
 		send(a.b.app, "activateIgnoringOtherApps:", 1)

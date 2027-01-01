@@ -1423,6 +1423,12 @@ type tray struct {
 	// one of them, or out of sight on a display whose menu bar has no room
 	// for it; the copies share its size. Zero until a click.
 	clicked, of NSRect
+	// menu is the NSMenu that a press on the icon opens (retained), 0 for
+	// none.
+	menu id
+	// offSpace tells popUp that the menu showed where the user does not see
+	// it.
+	offSpace bool
 }
 
 // secondaryClick reports whether a click on a status item, ending with an
@@ -1440,6 +1446,11 @@ func secondaryClick(typ, flags uint) bool {
 
 func registerTrayTarget() {
 	classDef("MyGoTrayTarget", "NSObject", nil, []objc.MethodDef{
+		method("mygoTraySpace:", func(self id, _ objc.SEL, button id) {
+			if t := theBackend.trays[button]; t != nil {
+				t.checkSpace()
+			}
+		}),
 		method("mygoTrayClicked:", func(self id, _ objc.SEL, sender id) {
 			t := theBackend.trays[sender]
 			if t == nil {
@@ -1447,6 +1458,10 @@ func registerTrayTarget() {
 			}
 			ev := send(theBackend.app, "currentEvent")
 			t.noteClick(ev)
+			if t.menu != 0 {
+				t.popUpPressed(ev)
+				return
+			}
 			if ev != 0 && secondaryClick(uint(sendInt(ev, "type")), uint(send(ev, "modifierFlags"))) {
 				t.h.RightClicked()
 			} else {
@@ -1482,7 +1497,7 @@ func (b *Backend) NewTray(_ string, h platform.TrayHandler) (platform.Tray, erro
 		t.button = send(t.item, "button")
 		send(t.button, "setTarget:", uintptr(trayTarget))
 		send(t.button, "setAction:", uintptr(sel("mygoTrayClicked:")))
-		send(t.button, "sendActionOn:", 1<<2|1<<4) // left and right mouse up
+		t.setActionEvents()
 		t.setTitleFont()
 		send(t.button, "addObserver:forKeyPath:options:context:", uintptr(trayTarget), uintptr(nsString("effectiveAppearance")), 0, 0)
 	})
@@ -1570,20 +1585,40 @@ func (t *tray) SetToolTip(tip string) {
 	withPool(func() { send(t.button, "setToolTip:", uintptr(nsString(tip))) })
 }
 
+// setActionEvents has the button act on the press with a menu, which the
+// action opens, and on the release without one.
+func (t *tray) setActionEvents() {
+	const (
+		presses  = 1<<1 | 1<<3 // NSEventMaskLeftMouseDown, RightMouseDown
+		releases = 1<<2 | 1<<4 // NSEventMaskLeftMouseUp, RightMouseUp
+	)
+	events := uintptr(releases)
+	if t.menu != 0 {
+		events = presses
+	}
+	send(t.button, "sendActionOn:", events)
+}
+
+// SetMenu keeps the menu that a press on the icon opens (popUpPressed). It is
+// never the status item's own (setMenu:), which AppKit opens on the release:
+// macOS 27 opens none while another app is full screen. A menu being shown
+// stays as it is; the next press opens the new one.
 func (t *tray) SetMenu(m *platform.Menu) {
 	withPool(func() {
 		dropOwner(t.owner)
-		if m == nil {
-			send(t.item, "setMenu:", 0)
-			return
+		release(t.menu)
+		t.menu = 0
+		if m != nil {
+			t.menu = retain(t.b.buildMenu(m, "", t.owner))
 		}
-		send(t.item, "setMenu:", uintptr(t.b.buildMenu(m, "", t.owner)))
+		t.setActionEvents()
 	})
 }
 
 // SetActivatable does nothing: AppKit reports its clicks itself.
 func (t *tray) SetActivatable(bool) {}
 
+// PopUpMenu opens m as a press on the icon opens its menu.
 func (t *tray) PopUpMenu(m *platform.Menu) {
 	if m == nil || t.item == 0 {
 		return
@@ -1591,19 +1626,162 @@ func (t *tray) PopUpMenu(m *platform.Menu) {
 	withPool(func() {
 		owner := newOwner()
 		defer dropOwner(owner)
-		menu := t.b.buildMenu(m, "", owner)
-		// Let the status item place and track its menu, including the
-		// button's highlight. Keep its previous menu alive while swapped.
-		previous := retain(send(t.item, "menu"))
-		defer release(previous)
-		send(t.item, "setMenu:", uintptr(menu))
-		send(t.button, "performClick:", 0)
-		// Menu actions run in a nested event loop: they may destroy the
-		// tray or install another menu, which we must leave intact.
-		if t.item != 0 && send(t.item, "menu") == menu {
-			send(t.item, "setMenu:", uintptr(previous))
+		t.popUp(t.b.buildMenu(m, "", owner))
+	})
+}
+
+// openTrayMenu is the menu of a tray icon being shown (popUp), 0 for none.
+var openTrayMenu id
+
+// popUp opens menu under the copy of the icon the user last clicked, with the
+// button highlighted, and returns as it closes. The actions of its items run
+// before it returns and may set another menu or destroy the tray, so menu is
+// kept alive, and the button is touched after only if it is still there.
+//
+// macOS 27 shows the menu of an app with a Dock icon on the app's own Space,
+// out of sight while another app is full screen, although it tracks the mouse
+// as if it showed. checkSpace notices that and closes the menu, which opens
+// once more with the app accessory: then it shows over the full screen. The app
+// gets its Dock icon back later (regularAgain).
+func (t *tray) popUp(menu id) {
+	win := send(t.button, "window")
+	if win == 0 {
+		return
+	}
+	retain(menu)
+	defer release(menu)
+	send(t.button, "highlight:", 1)
+	// At a point on screen, in no view: the button's own coordinates are those
+	// of its window, whose copy of the icon may be on another display.
+	at := itemFrame(msgRect(win, sel("frame")), t.clicked, t.of).Origin
+	openTrayMenu = menu
+	t.offSpace = false
+	regular := sendInt(t.b.app, "activationPolicy") == nsApplicationActivationPolicyRegular
+	if regular {
+		t.watchSpace(0)
+	}
+	msgPopUpMenu(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), 0, at, 0)
+	send(class("NSObject"), "cancelPreviousPerformRequestsWithTarget:selector:object:", uintptr(trayTarget), uintptr(sel("mygoTraySpace:")), uintptr(t.button))
+	if t.offSpace && t.item != 0 {
+		send(t.b.app, "setActivationPolicy:", nsApplicationActivationPolicyAccessory)
+		t.b.regularOnActive = true
+		msgPopUpMenu(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), 0, at, 0)
+	}
+	openTrayMenu = 0
+	if t.item != 0 {
+		send(t.button, "highlight:", 0)
+	}
+}
+
+// watchSpace has checkSpace run after delay seconds while the menu tracks the
+// mouse.
+func (t *tray) watchSpace(delay float64) {
+	modes := send(class("NSArray"), "arrayWithObject:", uintptr(nsString("NSEventTrackingRunLoopMode")))
+	msgPerformAfter(trayTarget, sel("performSelector:withObject:afterDelay:inModes:"), sel("mygoTraySpace:"), t.button, delay, modes)
+}
+
+// checkSpace closes the menu being shown if the user does not see it, for popUp
+// to open it again, and looks again while its window is not there yet.
+func (t *tray) checkSpace() {
+	if openTrayMenu == 0 {
+		return
+	}
+	icon := t.frame()
+	middle := NSPoint{X: icon.Origin.X + icon.Size.Width/2, Y: icon.Origin.Y + icon.Size.Height/2}
+	shown, seen := false, false
+	for _, w := range arrayItems(send(t.b.app, "windows")) {
+		// A menu's window, not one of the app's own at that level, as a flyout.
+		if sendInt(w, "level") != nsPopUpMenuWindowLevel || !sendBool(w, "isVisible") || t.b.byNSWindow[w] != nil {
+			continue
+		}
+		shown = true
+		screen := send(w, "screen")
+		onClicked := screen != 0 && inRect(middle, msgRect(screen, sel("frame")))
+		seen = seen || menuSeen(sendBool(w, "isOnActiveSpace"), onClicked, occlusionVisible(w))
+	}
+	switch {
+	case !shown:
+		t.watchSpace(0.02)
+	case !seen:
+		t.offSpace = true
+		send(openTrayMenu, "cancelTrackingWithoutAnimation")
+	}
+}
+
+// menuSeen reports whether the user sees a menu: on the active Space, or
+// showing on the display of the icon clicked. Each display may have a Space of
+// its own, and the active one may be another display's.
+func menuSeen(onActiveSpace, onClickedScreen, onScreen bool) bool {
+	return onActiveSpace || onClickedScreen && onScreen
+}
+
+// popUpPressed opens the icon's menu on the press ev, 0 for none, and then ends
+// the button's tracking of that press. The button waits for its release, which
+// the menu took: the next click on the icon would count as that release and
+// open nothing. So the release is posted in front of every later event.
+func (t *tray) popUpPressed(ev id) {
+	var typ uint
+	var window int
+	var at NSPoint
+	onButton := false
+	if ev != 0 {
+		typ = uint(sendInt(ev, "type"))
+		onButton = send(ev, "window") == send(t.button, "window")
+		window = sendInt(ev, "windowNumber")
+		at = msgPoint(ev, sel("locationInWindow"))
+	}
+	t.popUp(t.menu)
+	withPool(func() {
+		const releases = 1<<2 | 1<<4 // NSEventMaskLeftMouseUp, RightMouseUp
+		queued := msgNextEvent(t.b.app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), releases,
+			send(class("NSDate"), "distantPast"), nsString("NSEventTrackingRunLoopMode"), false) != 0
+		outside := false
+		if closing := send(t.b.app, "currentEvent"); closing != 0 {
+			number := sendInt(closing, "windowNumber")
+			ours := number == window || send(t.b.app, "windowWithWindowNumber:", uintptr(number)) != 0
+			// An event in a window of another app has its place on screen.
+			onIcon := !ours && t.item != 0 && inRect(msgPoint(closing, sel("locationInWindow")), t.frame())
+			outside = pressOutside(uint(sendInt(closing, "type")), ours, onIcon)
+		}
+		up, post := trayRelease(typ, onButton, uint(send(class("NSEvent"), "pressedMouseButtons")), queued, outside)
+		if !post {
+			return
+		}
+		now := msgFloat(send(class("NSProcessInfo"), "processInfo"), sel("systemUptime"))
+		if event := msgMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			up, at, 0, now, window, 0, 0, 1, 0); event != 0 {
+			send(t.b.app, "postEvent:atStart:", uintptr(event), 1)
 		}
 	})
+}
+
+// trayRelease returns the type of the release that ends the button's tracking
+// of a press of type typ once the menu closed, and whether to post it. None is
+// due without a press on the button (Accessibility, PopUpMenu), with a release
+// queued, or while a mouse button is down, whose release will come, unless it
+// went down outside the app: then another app gets that release.
+func trayRelease(typ uint, onButton bool, down uint, queued, outside bool) (up uint, post bool) {
+	if !onButton || queued || down != 0 && !outside {
+		return 0, false
+	}
+	switch typ {
+	case 1: // NSEventTypeLeftMouseDown
+		return 2, true // LeftMouseUp
+	case 3: // NSEventTypeRightMouseDown
+		return 4, true // RightMouseUp
+	}
+	return 0, false
+}
+
+// pressOutside reports whether the event that closed the menu is a press
+// outside the app's windows. One on the icon is not, although macOS 27 has it in
+// a window of the system: the button gets it as a press of its own.
+func pressOutside(typ uint, ours, onIcon bool) bool {
+	switch typ {
+	case 1, 3, 25: // NSEventTypeLeftMouseDown, RightMouseDown, OtherMouseDown
+		return !ours && !onIcon
+	}
+	return false
 }
 
 func (t *tray) Bounds() platform.Rect {
@@ -1662,6 +1840,8 @@ func (t *tray) Destroy() {
 	delete(t.b.trays, t.button)
 	send(t.button, "removeObserver:forKeyPath:", uintptr(trayTarget), uintptr(nsString("effectiveAppearance")))
 	dropOwner(t.owner)
+	release(t.menu)
+	t.menu = 0
 	send(send(class("NSStatusBar"), "systemStatusBar"), "removeStatusItem:", uintptr(t.item))
 	release(t.item)
 	t.item = 0

@@ -59,3 +59,35 @@ func TestItemFrame(t *testing.T) {
 		t.Errorf("window moved: %+v, want its new frame %+v", got, moved)
 	}
 }
+
+// TestTrayRelease ends the button's tracking of the press that opened the menu
+// only where no release of it will come by itself.
+func TestTrayRelease(t *testing.T) {
+	const leftDown, leftUp, rightDown, rightUp = 1, 2, 3, 4
+	for _, c := range []struct {
+		typ             uint
+		onButton        bool
+		down            uint
+		queued, outside bool
+		wantUp          uint
+		wantPost        bool
+	}{
+		{leftDown, true, 0, false, false, leftUp, true},
+		{rightDown, true, 0, false, false, rightUp, true},
+		{leftDown, false, 0, false, false, 0, false},
+		{leftDown, true, 0, true, false, 0, false},
+		{leftDown, true, 1, false, false, 0, false},
+		{leftDown, true, 1, false, true, leftUp, true},
+		{0, true, 0, false, false, 0, false},
+	} {
+		if up, post := trayRelease(c.typ, c.onButton, c.down, c.queued, c.outside); up != c.wantUp || post != c.wantPost {
+			t.Errorf("%+v: %d, %v", c, up, post)
+		}
+	}
+	if !pressOutside(leftDown, false, false) || pressOutside(leftDown, true, false) || pressOutside(leftDown, false, true) || pressOutside(leftUp, false, false) {
+		t.Error("pressOutside takes only presses outside the app and its icon")
+	}
+	if !menuSeen(true, false, false) || !menuSeen(false, true, true) || menuSeen(false, false, true) || menuSeen(false, true, false) {
+		t.Error("menuSeen takes the active Space or the clicked display")
+	}
+}
